@@ -60,9 +60,9 @@ test('le connecteur annonce ses outils et ses consignes', async () => {
   const { tools } = await client.listTools();
   const noms = tools.map((t) => t.name).sort();
   assert.deepEqual(noms, [
-    'ajouter_photo', 'apercu', 'changer_statut', 'cloner_post', 'creer_evenement', 'creer_post', 'deplacer_post', 'exporter_excel',
-    'fusionner_posts', 'lire_post', 'lister_evenements', 'lister_posts', 'modifier_evenement', 'modifier_post', 'retirer_photo',
-    'supprimer_evenement', 'supprimer_post', 'telecharger_photo',
+    'ajouter_photo', 'apercu', 'archiver_posts', 'changer_statut', 'cloner_post', 'creer_evenement', 'creer_post', 'deplacer_post', 'exporter_excel',
+    'fusionner_posts', 'lire_post', 'lister_evenements', 'lister_posts', 'lister_themes_archives', 'modifier_evenement', 'modifier_post', 'ressortir_posts',
+    'retirer_photo', 'supprimer_evenement', 'supprimer_post', 'telecharger_photo',
   ]);
   assert.ok(tools.every((t) => t.description && t.description.length > 30), 'chaque outil est décrit');
   assert.equal(tools.find((t) => t.name === 'supprimer_post').annotations.destructiveHint, true);
@@ -147,6 +147,23 @@ test('deplacer_post, cloner_post, fusionner_posts', async () => {
 
   for (const id of [ig.id, ...clones.copies.map((c) => c.id)]) await appel('supprimer_post', { id });
   assert.equal(donnees(await appel('apercu')).totalPosts, 18, 'rien ne traîne');
+});
+
+test('archiver_posts, lister_themes_archives, ressortir_posts', async () => {
+  const p = donnees(await appel('creer_post', { titre: 'Pour la réserve', datePublication: '2026-11-20', plateformes: ['Instagram'], atelier: 'Espaces verts' }));
+  const arch = donnees(await appel('archiver_posts', { ids: [p.id] }));
+  assert.deepEqual(arch.posts.map((x) => x.theme), ['Espaces verts']);
+  const ap = donnees(await appel('apercu'));
+  assert.equal(ap.totalPosts, 18, 'hors du calendrier');
+  assert.equal(ap.postsArchives, 1);
+  const liste = donnees(await appel('lister_posts', { archive: 'oui', theme: 'espaces verts' }));
+  assert.deepEqual(liste.posts.map((x) => [x.id, x.archive]), [[p.id, 'Espaces verts']]);
+  assert.equal(donnees(await appel('lister_posts', { recherche: 'Pour la réserve' })).nombre, 0);
+  assert.deepEqual(donnees(await appel('lister_themes_archives')), [{ theme: 'Espaces verts', total: 1, prets: 0, aValider: 1 }]);
+  const sortie = donnees(await appel('ressortir_posts', { ids: [p.id], datePublication: '2026-12-15' }));
+  assert.deepEqual(sortie.posts.map((x) => [x.date, x.statut]), [['2026-12-15', 'idee']]);
+  assert.equal(donnees(await appel('apercu')).postsArchives, 0);
+  await appel('supprimer_post', { id: p.id });
 });
 
 test('événements : création, lien avec un post, modification, suppression', async () => {
