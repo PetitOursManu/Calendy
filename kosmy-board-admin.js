@@ -75,6 +75,8 @@ const TEXTES = {
     'ov.evenements': 'Événements',
     'ov.aVenir': '30 prochains jours',
     'ov.aVenirHint': 'posts prévus',
+    'ov.archives': 'Archivés',
+    'ov.archivesHint': 'mis de côté, rangés par thème',
     'ov.images': 'Images',
     'ov.comptes': 'Comptes Kosmy Board',
     'ov.comptesHint': '{n} administrateur(s)',
@@ -264,6 +266,8 @@ const TEXTES = {
     'ov.evenements': 'Events',
     'ov.aVenir': 'Next 30 days',
     'ov.aVenirHint': 'planned posts',
+    'ov.archives': 'Archived',
+    'ov.archivesHint': 'set aside, sorted by theme',
     'ov.images': 'Images',
     'ov.comptes': 'Kosmy Board accounts',
     'ov.comptesHint': '{n} administrator(s)',
@@ -496,14 +500,17 @@ function creerAdminBoard({ kosmy, OidcErreur, HttpError, envoyer, lireCorps, adr
 
   function sectionOverview(t, langue, req) {
     calendy.publierPostsEchus();
-    const { posts, evenements } = calendy.donnees();
+    const { posts: tous, evenements } = calendy.donnees();
+    // Les posts archivés ne sont plus au calendrier : ils sont comptés à part.
+    const posts = tous.filter((p) => !p.archive);
+    const archives = tous.length - posts.length;
     const parStatut = Object.fromEntries(STATUTS.map((s) => [s, posts.filter((p) => p.statut === s).length]));
     const aujourdhui = calendy.aujourdhui();
     const fin = new Date(`${aujourdhui}T00:00:00Z`);
     fin.setUTCDate(fin.getUTCDate() + 30);
     const limite = fin.toISOString().slice(0, 10);
     const aVenir = posts.filter((p) => p.datePublication >= aujourdhui && p.datePublication <= limite && p.statut !== 'refuse').length;
-    const images = posts.reduce((n, p) => n + calendy.nombreImages(p), 0);
+    const images = tous.reduce((n, p) => n + calendy.nombreImages(p), 0);
     const sso = kosmy.publics(adressePublique(req));
     const a = agent.publics();
     const m = mocky.publics();
@@ -519,6 +526,7 @@ function creerAdminBoard({ kosmy, OidcErreur, HttpError, envoyer, lireCorps, adr
         { label: t('ov.posts'), value: posts.length },
         ...STATUTS.map((s) => ({ label: t(`statut.${s}`), value: parStatut[s] })),
         { label: t('ov.aVenir'), value: aVenir, hint: t('ov.aVenirHint') },
+        { label: t('ov.archives'), value: archives, hint: t('ov.archivesHint') },
         { label: t('ov.evenements'), value: evenements.length },
         { label: t('ov.images'), value: images },
         { label: t('ov.comptes'), value: sso.comptes.length, hint: t('ov.comptesHint', { n: sso.comptes.filter((c) => c.role === 'admin' && c.actif).length }) },

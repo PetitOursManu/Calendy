@@ -229,6 +229,19 @@ mark.br{background:#FFE48A;color:var(--ink);font-weight:700;border-radius:4px;pa
 .pill{display:inline-block;padding:1px 11px;border-radius:12px;font-size:13px;font-weight:700;background:var(--soft);color:var(--mute)}
 .pill.warn{background:var(--idee-bg);border:1.5px dashed var(--idee-line);color:var(--idee)}
 .ev-posts{display:grid;gap:6px;margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))}
+/* archives : les posts mis de côté, rangés par thème */
+.badge.neutre{background:var(--soft);color:var(--mute)}
+.arch-intro{color:var(--mute);margin:-6px 0 18px;max-width:72ch}
+.arch-filtres{display:grid;gap:10px;margin:0 0 20px}
+.arch-filtres .mois-filtre{margin:0}
+.tag-st{display:inline-flex;align-items:center;gap:4px;margin-left:8px;padding:0 9px;border:1.5px solid;border-radius:10px;font-size:12.5px;font-weight:700;vertical-align:2px;color:var(--ink)}
+.tag-st .ic{width:14px;height:14px}
+.card.arch .legende{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.card.arch>.cdate{background:var(--soft)}
+.card.arch>.cdate small{color:var(--mute)}
+.card.arch>.cdate .n{color:var(--mute)}
+.arch-note{display:flex;gap:9px;align-items:flex-start;padding:10px 13px;background:var(--soft);border-radius:var(--r-s)}
+.arch-note .ic{margin-top:3px;flex:none;color:var(--mute)}
 
 /* ---------- tiroir et fenêtres ---------- */
 dialog{border:0;padding:0;background:var(--surface);color:var(--ink)}
@@ -372,7 +385,7 @@ dialog.modal.large{width:min(780px,calc(100vw - 28px))}
 #actionDlg .modal-head,#actionDlg .modal-foot{flex:none}
 #actionDlg .modal-form>.modal-foot{margin-top:0}
 #actionDlg .am-body{display:grid;align-content:start;flex:1;min-height:0;overflow:auto;padding-bottom:18px}
-#actionDlg .am-body>p,#actionDlg .am-body>label,#actionDlg .am-body>fieldset,#actionDlg .am-body>.blk{margin:16px 22px 0}
+#actionDlg .am-body>p,#actionDlg .am-body>label,#actionDlg .am-body>fieldset,#actionDlg .am-body>.blk,#actionDlg .am-body>.row2{margin:16px 22px 0}
 .date-row{display:flex;gap:8px;align-items:center}
 .date-row input{flex:1}
 .date-rows{display:grid;gap:8px}
@@ -680,6 +693,7 @@ dialog[open]>#dock{animation:apparait-tard .3s linear}
   <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"/></symbol>
   <symbol id="i-merge" viewBox="0 0 24 24"><path d="M6 4v3c0 3 3 5 6 5s6-2 6-5V4M12 12v8M9 17l3 3 3-3"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3.500 4.500h17v4h-17zM5 8.500v11h14v-11M10 12.500h4"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h13l-3 4.500 3 4.500H5"/></symbol>
   <symbol id="i-kosmy" viewBox="0 0 24 24"><path d="M12 3l1.900 5.600L19.500 10.500l-5.600 1.900L12 18l-1.900-5.600L4.500 10.500l5.600-1.900z"/><circle cx="18.500" cy="18.500" r="1.500"/><circle cx="5" cy="19" r="1"/></symbol>
   <symbol id="i-reglages" viewBox="0 0 24 24"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.500"/><circle cx="9" cy="17" r="2.500"/></symbol>
@@ -698,6 +712,7 @@ dialog[open]>#dock{animation:apparait-tard .3s linear}
     <button class="tab" data-action="view" data-view="calendrier"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Calendrier</button>
     <button class="tab" data-action="view" data-view="valider"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>À valider <span class="badge" id="badge">0</span></button>
     <button class="tab" data-action="view" data-view="evenements"><svg class="ic" aria-hidden="true"><use href="#i-flag"/></svg>Événements</button>
+    <button class="tab" data-action="view" data-view="archives"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg>Archives <span class="badge neutre" id="badgeArch" hidden>0</span></button>
     <button class="tab" data-action="view" data-view="reglages"><svg class="ic" aria-hidden="true"><use href="#i-reglages"/></svg>Réglages</button>
   </nav>
   <div class="top-actions">
@@ -792,12 +807,13 @@ const shiftMonth = (ym, n) => { const d = new Date(Number(ym.slice(0, 4)), Numbe
 const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
 
 /* ================= état ================= */
-const state = { evenements: [], posts: [], view: 'calendrier', month: todayIso().slice(0, 7), hidden: new Set(), collapsed: new Set(), valMois: null, valVue: 'liste', evVue: 'liste', evMois: todayIso().slice(0, 7), loaded: false, sig: '', historique: { annuler: null, retablir: null }, agent: null, structure: '', reglagesOnglet: 'general', session: null, kosmy: null, mocky: null, mockyModeles: null, mockyTaches: [] };
+const state = { evenements: [], posts: [], archives: [], archStatut: 'tous', archTheme: 'all', view: 'calendrier', month: todayIso().slice(0, 7), hidden: new Set(), collapsed: new Set(), valMois: null, valVue: 'liste', evVue: 'liste', evMois: todayIso().slice(0, 7), loaded: false, sig: '', historique: { annuler: null, retablir: null }, agent: null, structure: '', reglagesOnglet: 'general', session: null, kosmy: null, mocky: null, mockyModeles: null, mockyTaches: [] };
 const libelleLien = () => `Lien avec ${state.structure || 'la structure'}`;
 const evById = (id) => state.evenements.find((e) => e.id === id);
 /** Une couleur par événement, attribuée dans l'ordre chronologique : deux événements voisins n'ont pas la même. */
 const classeEvenement = (id) => `ev-c${Math.max(0, state.evenements.findIndex((e) => e.id === id)) % 6}`;
-const postById = (id) => state.posts.find((p) => p.id === id);
+// Les posts archivés sont à part : aucune vue du calendrier ne les montre, mais leur fiche s'ouvre comme les autres.
+const postById = (id) => state.posts.find((p) => p.id === id) || state.archives.find((p) => p.id === id);
 const parHeure = (a, b) => (a.heure || '').localeCompare(b.heure || '') || a.titre.localeCompare(b.titre);
 
 /* ================= réseau ================= */
@@ -880,7 +896,8 @@ async function refresh() {
   if (sig === state.sig && state.rendered) return;
   state.sig = sig;
   state.evenements = data.evenements;
-  state.posts = data.posts;
+  state.posts = data.posts.filter((p) => !p.archive);
+  state.archives = data.posts.filter((p) => p.archive);
   render();
 }
 
@@ -1228,6 +1245,9 @@ function render() {
   if (badge.textContent !== String(ideas)) { badge.classList.remove('pop'); void badge.offsetWidth; badge.classList.add('pop'); }
   badge.textContent = ideas;
   badge.hidden = ideas === 0;
+  const badgeArch = $('#badgeArch');
+  badgeArch.textContent = state.archives.length;
+  badgeArch.hidden = state.archives.length === 0;
   document.querySelectorAll('.tabs .tab').forEach((t) => {
     if (t.dataset.view === state.view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
   });
@@ -1235,7 +1255,7 @@ function render() {
   if (!state.loaded) { main.innerHTML = '<p class="loading">Chargement du calendrier…</p>'; return; }
   marquerEntree(main);
   if (state.view === 'reglages') { afficherReglages(main); return; }
-  main.innerHTML = state.view === 'calendrier' ? calendarView() : state.view === 'valider' ? validateView() : eventsView();
+  main.innerHTML = state.view === 'calendrier' ? calendarView() : state.view === 'valider' ? validateView() : state.view === 'archives' ? archivesView() : eventsView();
   hydratePhotos(main);
 }
 
@@ -1404,6 +1424,7 @@ function validateView() {
       <div class="actions">
         <button class="btn ok" data-action="set-statut" data-id="${esc(p.id)}" data-statut="valide">${icon('i-check')}Valider</button>
         <button class="btn no" data-action="set-statut" data-id="${esc(p.id)}" data-statut="refuse">${icon('i-x')}Refuser</button>
+        <button class="btn" data-action="archive-post" data-id="${esc(p.id)}" title="Mettre de côté, rangé par thème">${icon('i-archive')}Archiver</button>
         <button class="btn" data-action="edit-post" data-id="${esc(p.id)}">Modifier</button>
       </div></article>`;
   };
@@ -1572,11 +1593,17 @@ function postForm(p, isNew) {
     <form class="dr-form" data-form="post" data-id="${esc(p.id || '')}" ${isNew ? '' : 'data-edit'} novalidate>
       <div class="dr-body">
         <div class="form-error" role="alert" hidden></div>
-        ${isNew ? '' : `<div class="dr-tools" role="group" aria-label="Autres actions sur ce post">
+        ${isNew ? '' : p.archive ? `<div class="arch-note">${icon('i-archive')}<p>Dans les archives, thème <strong>« ${esc(p.archive.theme)} »</strong>${p.archive.depuis ? `, depuis le ${esc(dateLongue(p.archive.depuis))}` : ''}. Ce post n’apparaît ni au calendrier, ni dans « À valider », ni dans l’export.</p></div>
+        <div class="dr-tools" role="group" aria-label="Autres actions sur ce post">
+          <button type="button" class="btn small" data-action="unarchive-post" data-id="${esc(p.id)}">${icon('i-cal')}Ressortir</button>
+          <button type="button" class="btn small" data-action="archive-post" data-id="${esc(p.id)}">${icon('i-archive')}Changer de thème</button>
+          <button type="button" class="btn small" data-action="clone-post" data-id="${esc(p.id)}">${icon('i-copy')}Cloner</button>
+          <button type="button" class="btn small" data-action="compare-post" data-id="${esc(p.id)}">${icon('i-compare')}Comparer…</button></div>` : `<div class="dr-tools" role="group" aria-label="Autres actions sur ce post">
           <button type="button" class="btn small" data-action="move-post" data-id="${esc(p.id)}">${icon('i-move')}Déplacer</button>
           <button type="button" class="btn small" data-action="clone-post" data-id="${esc(p.id)}">${icon('i-copy')}Cloner</button>
           <button type="button" class="btn small" data-action="merge-post" data-id="${esc(p.id)}">${icon('i-merge')}Fusionner…</button>
-          <button type="button" class="btn small" data-action="compare-post" data-id="${esc(p.id)}">${icon('i-compare')}Comparer…</button></div>`}
+          <button type="button" class="btn small" data-action="compare-post" data-id="${esc(p.id)}">${icon('i-compare')}Comparer…</button>
+          <button type="button" class="btn small" data-action="archive-post" data-id="${esc(p.id)}">${icon('i-archive')}Archiver</button></div>`}
         ${avecCopie(`<label class="f"><span>Titre <em>obligatoire</em></span><input type="text" name="titre" data-hl maxlength="200" required value="${esc(p.titre)}"></label>`, 'titre', 'le titre')}
         <div class="row2">
           <label class="f"><span>Date de publication <em>obligatoire</em></span><input type="date" name="datePublication" required value="${esc(p.datePublication)}"></label>
@@ -2167,7 +2194,7 @@ function openCloner(id) {
     <fieldset><legend>Dates des copies <em>une copie par date</em></legend>
       <div class="date-rows" id="cloneDates">${ligneDate()}</div>
       <div><button type="button" class="btn small" data-action="clone-add-date">${icon('i-plus')}Ajouter une date</button></div></fieldset>
-    <p class="hint">Chaque copie est créée en « idée à valider », avec le texte, les hashtags, l’événement et les photos du post. L’original ne change pas.</p>${noteBrouillon()}</div>
+    <p class="hint">Chaque copie est créée en « idée à valider », avec le texte, les hashtags, l’événement et les photos du post. L’original ne change pas${p.archive ? ' et reste dans les archives ; les copies, elles, vont au calendrier' : ''}.</p>${noteBrouillon()}</div>
     <div class="modal-foot"><button type="button" class="btn" data-action="close-dialog">Annuler</button><button type="submit" class="btn primary">${icon('i-copy')}Créer les copies</button></div></form>`);
   const form = dlg.querySelector('form');
   form.elements.date.focus();
@@ -2177,6 +2204,141 @@ function openCloner(id) {
     if (!dates.length) { actionErreur(form, 'Choisis au moins une date.'); return; }
     soumettreAction(form, () => clonerVers(id, dates));
   });
+}
+
+/* ---- archiver, ressortir ---- */
+const themePropose = (p) => {
+  if (p.archive) return p.archive.theme;
+  const ev = p.eventId ? evById(p.eventId) : null;
+  return p.atelier || (ev ? ev.nom : '');
+};
+const themesConnus = () => [...new Set([...state.archives.map((p) => p.archive.theme), ...state.posts.map((p) => p.atelier).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'fr'));
+
+async function archiver(id, theme) {
+  const avant = postById(id);
+  const { posts } = await api('POST', '/api/posts/archiver', { ids: [id], theme });
+  await actionTerminee();
+  const p = posts[0];
+  toast(avant && avant.archive
+    ? `« ${titreCourt(p.titre)} » rangé dans « ${p.archive.theme} ».`
+    : `« ${titreCourt(p.titre)} » archivé dans « ${p.archive.theme} ». Il est dans l’onglet Archives.`, { undo: annulerDernier });
+}
+
+function openArchiver(id) {
+  const p = postById(id);
+  if (!p) return;
+  const deja = Boolean(p.archive);
+  const dlg = ouvrirAction(`<form class="modal-form" novalidate>${actionHead(deja ? 'Changer de thème' : 'Archiver le post')}<div class="am-body">
+    <p><strong>${escBr(p.titre)}</strong><br>${deja ? `Rangé dans « ${esc(p.archive.theme)} ».` : `Prévu le ${esc(dateAvecJour(p.datePublication))}, sur ${esc(reseauxTxt(p))}, ${esc(STATUTS[p.statut].toLowerCase())}.`}</p>
+    <p class="form-error" role="alert" hidden></p>
+    <label class="f"><span>Thème <em>pour le retrouver</em></span><input type="text" name="theme" maxlength="100" list="archThemes" required autocomplete="off" value="${esc(themePropose(p))}" placeholder="Cuisine, Espaces verts, Noël…"></label>
+    <datalist id="archThemes">${themesConnus().map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
+    ${deja ? '' : `<p class="hint">Le post sort du calendrier, de « À valider » et de l’export, mais garde son texte, ses images et son statut${p.statut === 'planifie' ? ' (« Planifié » repasse en « Validé » : il n’est plus prévu)' : ''}. Tu le retrouves dans l’onglet Archives, rangé par thème, pour le ressortir quand il le faut.</p>`}${noteBrouillon()}</div>
+    <div class="modal-foot"><button type="button" class="btn" data-action="close-dialog">Annuler</button><button type="submit" class="btn primary">${icon('i-archive')}${deja ? 'Changer de thème' : 'Archiver'}</button></div></form>`);
+  const form = dlg.querySelector('form');
+  form.elements.theme.focus();
+  form.elements.theme.select();
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const theme = form.elements.theme.value.trim();
+    if (!theme) { actionErreur(form, 'Choisis un thème.'); return; }
+    if (deja && theme === p.archive.theme) { actionErreur(form, 'C’est déjà le thème de ce post.'); return; }
+    soumettreAction(form, () => archiver(id, theme));
+  });
+}
+
+async function ressortir(id, date, heure) {
+  const { posts } = await api('POST', '/api/posts/desarchiver', { ids: [id], datePublication: date, heure });
+  await actionTerminee();
+  const p = posts[0];
+  state.month = p.datePublication.slice(0, 7); // le calendrier s'ouvrira sur son mois
+  toast(`« ${titreCourt(p.titre)} » remis au calendrier le ${dateAvecJour(p.datePublication)}${p.statut === 'idee' ? ', à valider' : ''}.`, { undo: annulerDernier });
+}
+
+function openRessortir(id) {
+  const p = postById(id);
+  if (!p || !p.archive) return;
+  const passee = p.datePublication < todayIso();
+  const dlg = ouvrirAction(`<form class="modal-form" novalidate>${actionHead('Ressortir des archives')}<div class="am-body">
+    <p><strong>${escBr(p.titre)}</strong><br>Thème « ${esc(p.archive.theme)} », ${esc(STATUTS[p.statut].toLowerCase())}, sur ${esc(reseauxTxt(p))}.</p>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="row2">
+      <label class="f"><span>Date de publication</span><input type="date" name="date" required value="${passee ? '' : esc(p.datePublication)}"></label>
+      <label class="f"><span>Heure</span><input type="time" name="heure" value="${esc(p.heure)}"></label>
+    </div>
+    <p class="hint">${passee ? `Sa date d’origine (${esc(dateLongue(p.datePublication))}) est passée : choisis-en une nouvelle. ` : ''}Le post retrouve le calendrier avec son texte, ses images et son statut${p.statut === 'idee' ? ', et revient dans « À valider »' : ''}.</p>${noteBrouillon()}</div>
+    <div class="modal-foot"><button type="button" class="btn" data-action="close-dialog">Annuler</button><button type="submit" class="btn primary">${icon('i-cal')}Ressortir</button></div></form>`);
+  const form = dlg.querySelector('form');
+  form.elements.date.focus();
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const date = form.elements.date.value;
+    if (!date) { actionErreur(form, 'Choisis une date.'); return; }
+    soumettreAction(form, () => ressortir(id, date, form.elements.heure.value));
+  });
+}
+
+/* ---- vue Archives ---- */
+const ETAT_ARCHIVE = { valide: 'Prêt à l’emploi', idee: 'À valider', planifie: 'Planifié', refuse: 'Refusé', publie: 'Déjà publié' };
+const FILTRES_ARCHIVE = {
+  tous: { libelle: 'Tout', garde: () => true },
+  prets: { libelle: 'Prêts à l’emploi', garde: (p) => p.statut === 'valide' },
+  attente: { libelle: 'En attente de validation', garde: (p) => p.statut === 'idee' },
+};
+
+function carteArchive(p) {
+  const ev = p.eventId ? evById(p.eventId) : null;
+  const d = p.datePublication;
+  return `<article class="card arch${p.statut === 'idee' ? ' idea' : ''}" aria-labelledby="t-${esc(p.id)}">
+    <div class="cdate" title="Date prévue à l’origine"><small>${JOURS_COURTS[weekday(d)]}</small><span class="n">${dayNum(d)}</span><small>${MOIS_COURTS[monthIdx(d)]} ${d.slice(0, 4)}</small></div>
+    <div>
+      <h3 id="t-${esc(p.id)}">${escBr(p.titre)}<span class="tag-st s-${p.statut}">${icon(ICONES[p.statut])}${ETAT_ARCHIVE[p.statut]}</span></h3>
+      <p class="meta"><span class="nets">${p.plateformes.map(badgeReseau).join('')}</span>Sur ${esc(listeFr(p.plateformes))}. Prévu à l’origine le ${esc(dateLongue(d))}${p.archive.depuis ? `, archivé le ${esc(dateLongue(p.archive.depuis))}` : ''}.${ev ? ` Événement : ${escBr(ev.nom)}.` : ''}</p>
+      ${p.description ? `<p class="legende">${escBr(p.description)}</p>` : ''}
+      ${p.hashtags ? `<p class="tags">${escBr(p.hashtags)}</p>` : ''}
+      ${photosHtml(p)}
+      ${p.vigilance ? `<dl class="facts"><div class="alert">${icon('i-warn')}<p><strong>À vérifier avant de publier.</strong> ${escBr(p.vigilance)}</p></div></dl>` : ''}
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-action="unarchive-post" data-id="${esc(p.id)}">${icon('i-cal')}Ressortir</button>
+      ${p.statut === 'idee' ? `<button class="btn ok" data-action="set-statut" data-id="${esc(p.id)}" data-statut="valide">${icon('i-check')}Valider</button>` : ''}
+      <button class="btn" data-action="archive-post" data-id="${esc(p.id)}">${icon('i-archive')}Changer de thème</button>
+      <button class="btn" data-action="edit-post" data-id="${esc(p.id)}">Modifier</button>
+    </div></article>`;
+}
+
+function archivesView() {
+  const titre = '<div class="cal-bar"><h2 style="font-size:27px">Archives</h2></div>';
+  const tous = state.archives;
+  if (!tous.length) {
+    return `${titre}<div class="empty"><strong>Aucun post archivé.</strong><p>Un post que tu ne veux pas utiliser tout de suite peut être mis de côté avec le bouton « Archiver », dans sa fiche ou dans « À valider ». Il est rangé par thème, et tu le ressors quand il le faut.</p></div>`;
+  }
+  if (!FILTRES_ARCHIVE[state.archStatut]) state.archStatut = 'tous';
+  const filtres = Object.entries(FILTRES_ARCHIVE).map(([cle, f]) => `<button type="button" class="mois-chip" data-action="arch-statut" data-statut="${cle}" aria-pressed="${state.archStatut === cle}">${esc(f.libelle)}<span class="n">${tous.filter(f.garde).length}</span></button>`).join('');
+  const parTheme = new Map();
+  const visibles = tous.filter(FILTRES_ARCHIVE[state.archStatut].garde)
+    .sort((a, b) => (a.statut === 'valide' ? 0 : 1) - (b.statut === 'valide' ? 0 : 1) || a.titre.localeCompare(b.titre, 'fr'));
+  for (const p of visibles) {
+    if (!parTheme.has(p.archive.theme)) parTheme.set(p.archive.theme, []);
+    parTheme.get(p.archive.theme).push(p);
+  }
+  const themes = [...parTheme.keys()].sort((a, b) => a.localeCompare(b, 'fr'));
+  if (state.archTheme !== 'all' && !parTheme.has(state.archTheme)) state.archTheme = 'all';
+  const chipTheme = (t, label, nb) => `<button type="button" class="mois-chip" data-action="arch-theme" data-theme="${esc(t)}" aria-pressed="${state.archTheme === t}">${esc(label)}<span class="n">${nb}</span></button>`;
+  const barre = `<p class="arch-intro">Les posts mis de côté, rangés par thème. Les validés sont prêts à resservir quand il manque un post ; les idées attendent d’être validées. « Ressortir » remet un post au calendrier.</p>
+    <div class="arch-filtres"><nav class="mois-filtre" aria-label="Filtrer par statut">${filtres}</nav>
+    ${themes.length ? `<nav class="mois-filtre" aria-label="Choisir le thème">${themes.length > 1 ? chipTheme('all', 'Tous les thèmes', visibles.length) : ''}${themes.map((t) => chipTheme(t, t, parTheme.get(t).length)).join('')}</nav>` : ''}</div>`;
+  if (!visibles.length) return `${titre}${barre}<div class="empty"><strong>Rien dans ce filtre.</strong><p>Aucun post archivé n’a ce statut.</p></div>`;
+  const affiches = state.archTheme === 'all' ? themes : [state.archTheme];
+  const corps = affiches.map((t, i) => {
+    const key = `archives:${t}`;
+    const open = !state.collapsed.has(key);
+    const ps = parTheme.get(t);
+    const prets = ps.filter((p) => p.statut === 'valide').length;
+    return `<section class="mois"><h2 class="group-title" style="margin:0"><button type="button" class="mois-btn" data-action="toggle-mois" data-key="${esc(key)}" aria-expanded="${open}" aria-controls="arch-${i}">${esc(t)}<span class="pill">${ps.length} post${ps.length > 1 ? 's' : ''}${prets && prets < ps.length ? `, dont ${prets} prêt${prets > 1 ? 's' : ''}` : ''}</span></button></h2>
+      <div class="list" id="arch-${i}"${open ? '' : ' hidden'}>${ps.map(carteArchive).join('')}</div></section>`;
+  }).join('');
+  return `${titre}${barre}${corps}`;
 }
 
 /* ---- fusionner ---- */
@@ -3537,6 +3699,10 @@ document.addEventListener('click', (e) => {
     case 'move-post': openDeplacer(d.id); break;
     case 'clone-post': openCloner(d.id); break;
     case 'merge-post': openFusion(d.id); break;
+    case 'archive-post': openArchiver(d.id); break;
+    case 'unarchive-post': openRessortir(d.id); break;
+    case 'arch-statut': state.archStatut = d.statut; render(); break;
+    case 'arch-theme': state.archTheme = d.theme; render(); window.scrollTo(0, 0); break;
     case 'merge-back': openFusion(d.id, d.autre); break;
     case 'compare-post': openComparerChoix(d.id); break;
     case 'compare-back': openComparerChoix(d.id, d.autres ? d.autres.split(',') : []); break;

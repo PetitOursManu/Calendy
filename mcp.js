@@ -131,6 +131,7 @@ function resumePost(p, evenements) {
     reseaux: p.plateformes,
     statut: p.statut,
     evenement: ev ? ev.nom : null,
+    ...(p.archive ? { archive: p.archive.theme } : {}),
   };
 }
 
@@ -139,18 +140,20 @@ server.registerTool(
   {
     title: 'Aperçu du calendrier',
     description:
-      "État général du calendrier : nombre de posts par statut, posts en attente de validation, prochains posts validés ou planifiés, événements à venir qui n'ont encore aucun post. À appeler en premier.",
+      "État général du calendrier : nombre de posts par statut, posts en attente de validation, prochains posts validés ou planifiés, événements à venir qui n'ont encore aucun post, nombre de posts archivés. À appeler en premier.",
     inputSchema: {},
     annotations: lecture,
   },
   safe(async () => {
-    const { posts, evenements } = await call('GET', '/api/state');
+    const { posts: tous, evenements } = await call('GET', '/api/state');
+    const posts = tous.filter((p) => !p.archive); // les archives ne sont pas au calendrier
     const today = new Date().toISOString().slice(0, 10);
     const parStatut = Object.fromEntries(STATUTS.map((s) => [s, posts.filter((p) => p.statut === s).length]));
     return ok({
       aujourdhui: today,
       totalPosts: posts.length,
       parStatut,
+      postsArchives: tous.length - posts.length,
       aValider: posts.filter((p) => p.statut === 'idee').map((p) => resumePost(p, evenements)),
       prochainsPostsValides: posts
         .filter((p) => (p.statut === 'valide' || p.statut === 'planifie') && p.datePublication >= today)
@@ -168,8 +171,10 @@ server.registerTool(
   {
     title: 'Lister les posts',
     description:
-      'Liste les posts du calendrier, triés par date. Filtres facultatifs : statuts, période, mot à chercher. Renvoie un résumé par post ; utilise lire_post pour le texte complet.',
+      'Liste les posts du calendrier, triés par date. Filtres facultatifs : statuts, période, mot à chercher, archives. Renvoie un résumé par post ; utilise lire_post pour le texte complet.',
     inputSchema: {
+      archive: z.enum(['non', 'oui', 'tous']).optional().describe('non (par défaut) = posts du calendrier, oui = seulement les posts archivés (mis de côté), tous = les deux.'),
+      theme: z.string().optional().describe('Thème d’archive : ne garde que les archives de ce thème.'),
       statuts: z.array(z.enum(STATUTS)).optional().describe('idee = à valider, valide, planifie, refuse, publie. Par défaut : tous.'),
       du: dateSchema('Date de publication minimale (incluse).').optional(),
       au: dateSchema('Date de publication maximale (incluse).').optional(),
@@ -178,9 +183,9 @@ server.registerTool(
     },
     annotations: lecture,
   },
-  safe(async ({ statuts, du, au, recherche, detail }) => {
+  safe(async ({ statuts, du, au, recherche, detail, archive, theme }) => {
     const [posts, evenements] = await Promise.all([
-      call('GET', `/api/posts${query({ statut: statuts && statuts.join(','), du, au, q: recherche })}`),
+      call('GET', `/api/posts${query({ statut: statuts && statuts.join(','), du, au, q: recherche, archive, theme })}`),
       call('GET', '/api/evenements'),
     ]);
     return ok({ nombre: posts.length, posts: detail ? posts : posts.map((p) => resumePost(p, evenements)) });
@@ -432,10 +437,58 @@ server.registerTool(
 );
 
 server.registerTool(
+  'archiver_posts',
+  {
+    title: 'Archiver des posts (les mettre de côté par thème)',
+    description:
+      "Range des posts dans les archives, par thème : ils sortent du calendrier, de « À valider » et de l'export, mais gardent leur texte, leurs images et leur statut (un « planifie » repasse « valide »). Les archives validées font une réserve prête à resservir, les idées archivées attendent d'être validées. Sur des posts déjà archivés, change leur thème. À n'utiliser que sur demande de l'utilisateur.",
+    inputSchema: {
+      ids: z.array(z.string()).min(1).describe('Identifiants des posts.'),
+      theme: z.string().max(100).optional().describe('Thème de rangement (ex. « Cuisine »). Par défaut : l’atelier ou thème du post, sinon son événement.'),
+    },
+    annotations: { ...ecriture, idempotentHint: true },
+  },
+  safe(async ({ ids, theme }) => {
+    const r = await call('POST', '/api/posts/archiver', { ids, theme });
+    return ok({ archives: r.archives, posts: r.posts.map((p) => ({ id: p.id, titre: p.titre, theme: p.archive.theme, statut: p.statut })) });
+  }),
+);
+
+server.registerTool(
+  'lister_themes_archives',
+  {
+    title: 'Thèmes des archives',
+    description: 'Liste les thèmes des posts archivés, avec pour chacun le nombre de posts prêts (validés) et à valider. Utilise lister_posts avec archive « oui » et theme pour voir les posts.',
+    inputSchema: {},
+    annotations: lecture,
+  },
+  safe(async () => ok(await call('GET', '/api/archives/themes'))),
+);
+
+server.registerTool(
+  'ressortir_posts',
+  {
+    title: 'Ressortir des posts des archives',
+    description:
+      "Remet des posts archivés au calendrier, avec leur statut. Donne une nouvelle date (souvent nécessaire : l'ancienne est peut-être passée). À n'utiliser que sur demande de l'utilisateur.",
+    inputSchema: {
+      ids: z.array(z.string()).min(1).describe('Identifiants des posts archivés.'),
+      datePublication: dateSchema('Nouvelle date de publication, AAAA-MM-JJ. Omettre pour garder l’ancienne.').optional(),
+      heure: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'format HH:MM').optional().describe('Nouvelle heure, HH:MM.'),
+    },
+    annotations: ecriture,
+  },
+  safe(async (args) => {
+    const r = await call('POST', '/api/posts/desarchiver', args);
+    return ok({ ressortis: r.desarchives, posts: r.posts.map((p) => ({ id: p.id, titre: p.titre, date: p.datePublication, statut: p.statut })) });
+  }),
+);
+
+server.registerTool(
   'supprimer_post',
   {
     title: 'Supprimer un post',
-    description: "Supprime définitivement un post. À n'utiliser que si l'utilisateur le demande ; pour écarter une idée, préfère le statut « refuse ».",
+    description: "Supprime définitivement un post. À n'utiliser que si l'utilisateur le demande ; pour écarter une idée, préfère le statut « refuse », ou archiver_posts pour la garder de côté.",
     inputSchema: { id: z.string().describe('Identifiant du post.') },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },

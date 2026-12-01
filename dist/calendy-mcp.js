@@ -43573,25 +43573,28 @@ function resumePost(p, evenements) {
     titre: p.titre,
     reseaux: p.plateformes,
     statut: p.statut,
-    evenement: ev ? ev.nom : null
+    evenement: ev ? ev.nom : null,
+    ...p.archive ? { archive: p.archive.theme } : {}
   };
 }
 server.registerTool(
   "apercu",
   {
     title: "Aper\xE7u du calendrier",
-    description: "\xC9tat g\xE9n\xE9ral du calendrier : nombre de posts par statut, posts en attente de validation, prochains posts valid\xE9s ou planifi\xE9s, \xE9v\xE9nements \xE0 venir qui n'ont encore aucun post. \xC0 appeler en premier.",
+    description: "\xC9tat g\xE9n\xE9ral du calendrier : nombre de posts par statut, posts en attente de validation, prochains posts valid\xE9s ou planifi\xE9s, \xE9v\xE9nements \xE0 venir qui n'ont encore aucun post, nombre de posts archiv\xE9s. \xC0 appeler en premier.",
     inputSchema: {},
     annotations: lecture
   },
   safe(async () => {
-    const { posts, evenements } = await call("GET", "/api/state");
+    const { posts: tous, evenements } = await call("GET", "/api/state");
+    const posts = tous.filter((p) => !p.archive);
     const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
     const parStatut = Object.fromEntries(STATUTS.map((s) => [s, posts.filter((p) => p.statut === s).length]));
     return ok({
       aujourdhui: today,
       totalPosts: posts.length,
       parStatut,
+      postsArchives: tous.length - posts.length,
       aValider: posts.filter((p) => p.statut === "idee").map((p) => resumePost(p, evenements)),
       prochainsPostsValides: posts.filter((p) => (p.statut === "valide" || p.statut === "planifie") && p.datePublication >= today).slice(0, 8).map((p) => resumePost(p, evenements)),
       evenementsAVenirSansPost: evenements.filter((e) => e.dateFin >= today && !posts.some((p) => p.eventId === e.id)).map((e) => ({ id: e.id, nom: e.nom, du: e.dateDebut, au: e.dateFin }))
@@ -43602,8 +43605,10 @@ server.registerTool(
   "lister_posts",
   {
     title: "Lister les posts",
-    description: "Liste les posts du calendrier, tri\xE9s par date. Filtres facultatifs : statuts, p\xE9riode, mot \xE0 chercher. Renvoie un r\xE9sum\xE9 par post ; utilise lire_post pour le texte complet.",
+    description: "Liste les posts du calendrier, tri\xE9s par date. Filtres facultatifs : statuts, p\xE9riode, mot \xE0 chercher, archives. Renvoie un r\xE9sum\xE9 par post ; utilise lire_post pour le texte complet.",
     inputSchema: {
+      archive: z.enum(["non", "oui", "tous"]).optional().describe("non (par d\xE9faut) = posts du calendrier, oui = seulement les posts archiv\xE9s (mis de c\xF4t\xE9), tous = les deux."),
+      theme: z.string().optional().describe("Th\xE8me d\u2019archive : ne garde que les archives de ce th\xE8me."),
       statuts: z.array(z.enum(STATUTS)).optional().describe("idee = \xE0 valider, valide, planifie, refuse, publie. Par d\xE9faut : tous."),
       du: dateSchema("Date de publication minimale (incluse).").optional(),
       au: dateSchema("Date de publication maximale (incluse).").optional(),
@@ -43612,9 +43617,9 @@ server.registerTool(
     },
     annotations: lecture
   },
-  safe(async ({ statuts, du, au, recherche, detail }) => {
+  safe(async ({ statuts, du, au, recherche, detail, archive, theme }) => {
     const [posts, evenements] = await Promise.all([
-      call("GET", `/api/posts${query({ statut: statuts && statuts.join(","), du, au, q: recherche })}`),
+      call("GET", `/api/posts${query({ statut: statuts && statuts.join(","), du, au, q: recherche, archive, theme })}`),
       call("GET", "/api/evenements")
     ]);
     return ok({ nombre: posts.length, posts: detail ? posts : posts.map((p) => resumePost(p, evenements)) });
@@ -43838,10 +43843,53 @@ server.registerTool(
   safe(async ({ ids, statut }) => ok(await call("POST", "/api/posts/statut", { ids, statut })))
 );
 server.registerTool(
+  "archiver_posts",
+  {
+    title: "Archiver des posts (les mettre de c\xF4t\xE9 par th\xE8me)",
+    description: "Range des posts dans les archives, par th\xE8me : ils sortent du calendrier, de \xAB \xC0 valider \xBB et de l'export, mais gardent leur texte, leurs images et leur statut (un \xAB planifie \xBB repasse \xAB valide \xBB). Les archives valid\xE9es font une r\xE9serve pr\xEAte \xE0 resservir, les id\xE9es archiv\xE9es attendent d'\xEAtre valid\xE9es. Sur des posts d\xE9j\xE0 archiv\xE9s, change leur th\xE8me. \xC0 n'utiliser que sur demande de l'utilisateur.",
+    inputSchema: {
+      ids: z.array(z.string()).min(1).describe("Identifiants des posts."),
+      theme: z.string().max(100).optional().describe("Th\xE8me de rangement (ex. \xAB Cuisine \xBB). Par d\xE9faut : l\u2019atelier ou th\xE8me du post, sinon son \xE9v\xE9nement.")
+    },
+    annotations: { ...ecriture, idempotentHint: true }
+  },
+  safe(async ({ ids, theme }) => {
+    const r = await call("POST", "/api/posts/archiver", { ids, theme });
+    return ok({ archives: r.archives, posts: r.posts.map((p) => ({ id: p.id, titre: p.titre, theme: p.archive.theme, statut: p.statut })) });
+  })
+);
+server.registerTool(
+  "lister_themes_archives",
+  {
+    title: "Th\xE8mes des archives",
+    description: "Liste les th\xE8mes des posts archiv\xE9s, avec pour chacun le nombre de posts pr\xEAts (valid\xE9s) et \xE0 valider. Utilise lister_posts avec archive \xAB oui \xBB et theme pour voir les posts.",
+    inputSchema: {},
+    annotations: lecture
+  },
+  safe(async () => ok(await call("GET", "/api/archives/themes")))
+);
+server.registerTool(
+  "ressortir_posts",
+  {
+    title: "Ressortir des posts des archives",
+    description: "Remet des posts archiv\xE9s au calendrier, avec leur statut. Donne une nouvelle date (souvent n\xE9cessaire : l'ancienne est peut-\xEAtre pass\xE9e). \xC0 n'utiliser que sur demande de l'utilisateur.",
+    inputSchema: {
+      ids: z.array(z.string()).min(1).describe("Identifiants des posts archiv\xE9s."),
+      datePublication: dateSchema("Nouvelle date de publication, AAAA-MM-JJ. Omettre pour garder l\u2019ancienne.").optional(),
+      heure: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "format HH:MM").optional().describe("Nouvelle heure, HH:MM.")
+    },
+    annotations: ecriture
+  },
+  safe(async (args) => {
+    const r = await call("POST", "/api/posts/desarchiver", args);
+    return ok({ ressortis: r.desarchives, posts: r.posts.map((p) => ({ id: p.id, titre: p.titre, date: p.datePublication, statut: p.statut })) });
+  })
+);
+server.registerTool(
   "supprimer_post",
   {
     title: "Supprimer un post",
-    description: "Supprime d\xE9finitivement un post. \xC0 n'utiliser que si l'utilisateur le demande ; pour \xE9carter une id\xE9e, pr\xE9f\xE8re le statut \xAB refuse \xBB.",
+    description: "Supprime d\xE9finitivement un post. \xC0 n'utiliser que si l'utilisateur le demande ; pour \xE9carter une id\xE9e, pr\xE9f\xE8re le statut \xAB refuse \xBB, ou archiver_posts pour la garder de c\xF4t\xE9.",
     inputSchema: { id: z.string().describe("Identifiant du post.") },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
   },

@@ -93,6 +93,7 @@ Règles :
 - Un nouveau post est créé en statut « idée à valider », sauf demande explicite d'un autre statut.
 - « Planifié » exige une date et une heure à venir : le post passe seul en « Publié » à l'échéance. Calendy ne publie rien sur les réseaux.
 - Déplacer un post ou un événement, c'est modifier sa date.
+- Archives : un post que l'utilisateur ne veut pas utiliser maintenant s'archive (archiver_posts) au lieu d'être supprimé ou refusé. Il est rangé par thème (par défaut son atelier ou son événement), garde son texte, ses images et son statut, et sort du calendrier. Les archives validées sont une réserve prête à resservir, les idées archivées attendent d'être validées. lister_posts avec archive « oui » les liste ; ressortir_posts les remet au calendrier, à la date demandée.
 - Pour supprimer ou fusionner, appelle l'outil sans redemander : l'utilisateur verra un bouton de confirmation. Tant qu'il n'a pas confirmé, l'action n'est pas faite.
 - Pour corriger les fautes, change uniquement l'orthographe, la grammaire et la typographie : garde le sens, le ton, les emojis, les hashtags et les retours à la ligne.
 - Pour adapter un post à un réseau, retouche légèrement la légende (et les hashtags si besoin) pour coller à ses usages, sans changer le fond. N'invente aucun fait (date, chiffre, nom, lieu), garde le texte [entre crochets], ne change pas les réseaux cochés et respecte la limite de caractères. Pas de lettres stylisées Unicode (𝗴𝗿𝗮𝘀, 𝘪𝘵𝘢𝘭𝘪𝘲𝘶𝘦) : les lecteurs d'écran ne savent pas les lire.
@@ -499,7 +500,10 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
   function outilsDisponibles(cfg, contexte) {
     const p = cfg.permissions;
     const liste = [
-      { nom: 'lister_posts', description: 'Liste les posts (résumés) avec des filtres facultatifs.', parametres: objet({ du: { type: 'string', description: 'AAAA-MM-JJ' }, au: { type: 'string', description: 'AAAA-MM-JJ' }, statut: { type: 'string', description: 'Un ou plusieurs statuts séparés par des virgules.' }, q: { type: 'string', description: 'Texte recherché.' }, eventId: { type: 'string' } }) },
+      { nom: 'lister_posts', description: 'Liste les posts (résumés) avec des filtres facultatifs. Par défaut, seulement ceux du calendrier (sans les archives).', parametres: objet({ du: { type: 'string', description: 'AAAA-MM-JJ' }, au: { type: 'string', description: 'AAAA-MM-JJ' }, statut: { type: 'string', description: 'Un ou plusieurs statuts séparés par des virgules.' }, q: { type: 'string', description: 'Texte recherché.' }, eventId: { type: 'string' }, archive: { type: 'string', enum: ['non', 'oui', 'tous'], description: 'non (par défaut) = calendrier, oui = seulement les archives, tous = les deux.' }, theme: { type: 'string', description: 'Thème d’archive (seulement les archives de ce thème).' } }) },
+      { nom: 'lister_themes_archives', description: 'Liste les thèmes des archives, avec le nombre de posts prêts (validés) et à valider dans chacun.', parametres: objet({}) },
+      { nom: 'archiver_posts', description: 'Range des posts dans les archives, par thème : ils sortent du calendrier mais gardent tout. Sur des posts déjà archivés, change leur thème.', parametres: objet({ ids: { type: 'array', items: { type: 'string' } }, theme: { type: 'string', description: 'Thème de rangement. Par défaut : l’atelier ou l’événement du post.' } }, ['ids']) },
+      { nom: 'ressortir_posts', description: 'Remet des posts archivés au calendrier, avec leur statut. Donne la nouvelle date si l’ancienne est passée ou si l’utilisateur en demande une.', parametres: objet({ ids: { type: 'array', items: { type: 'string' } }, datePublication: { type: 'string', description: 'AAAA-MM-JJ' }, heure: { type: 'string', description: 'HH:MM' } }, ['ids']) },
       { nom: 'lire_post', description: 'Renvoie tous les champs d’un post.', parametres: objet({ id: { type: 'string' } }, ['id']) },
       { nom: 'lister_evenements', description: 'Liste les événements, avec filtres de dates facultatifs.', parametres: objet({ du: { type: 'string', description: 'AAAA-MM-JJ' }, au: { type: 'string', description: 'AAAA-MM-JJ' } }) },
       { nom: 'creer_post', description: 'Crée un post (par défaut en idée à valider).', parametres: objet({ ...CHAMPS_POST, statut: CHAMP_STATUT }, ['titre', 'datePublication', 'plateformes']) },
@@ -540,7 +544,7 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
     return id;
   };
   const nbImages = (p) => ['meta', 'linkedin'].reduce((n, s) => n + (p.photos && Array.isArray(p.photos[s]) ? p.photos[s].length : 0), 0);
-  const resumePost = (p) => ({ id: p.id, titre: p.titre, date: p.datePublication, heure: p.heure, reseaux: p.plateformes, statut: p.statut, eventId: p.eventId, images: nbImages(p), extrait: String(p.description || '').slice(0, 140) });
+  const resumePost = (p) => ({ id: p.id, titre: p.titre, date: p.datePublication, heure: p.heure, reseaux: p.plateformes, statut: p.statut, eventId: p.eventId, ...(p.archive ? { archive: p.archive.theme } : {}), images: nbImages(p), extrait: String(p.description || '').slice(0, 140) });
   const lirePost = (id) => appelerRoute('GET', `/api/posts/${idSur(id)}`);
   const lireEvenement = (id) => appelerRoute('GET', `/api/evenements/${idSur(id)}`);
 
@@ -564,8 +568,22 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
       return r.texte;
     },
     async lister_posts(a) {
-      const posts = await appelerRoute('GET', '/api/posts', { query: garder(a, ['du', 'au', 'statut', 'q', 'eventId']) });
+      const posts = await appelerRoute('GET', '/api/posts', { query: garder(a, ['du', 'au', 'statut', 'q', 'eventId', 'archive', 'theme']) });
       return JSON.stringify({ total: posts.length, posts: posts.slice(0, 200).map(resumePost) });
+    },
+    async lister_themes_archives() {
+      return JSON.stringify(await appelerRoute('GET', '/api/archives/themes'));
+    },
+    async archiver_posts(a, tour, meta) {
+      const r = await appelerRoute('POST', '/api/posts/archiver', { body: garder(a, ['ids', 'theme']), meta });
+      const themes = [...new Set(r.posts.map((p) => p.archive.theme))];
+      tour.actions.push(`${r.archives} post${r.archives > 1 ? 's' : ''} archivé${r.archives > 1 ? 's' : ''} (thème : ${themes.join(', ')})`);
+      return JSON.stringify(r.posts.map(resumePost));
+    },
+    async ressortir_posts(a, tour, meta) {
+      const r = await appelerRoute('POST', '/api/posts/desarchiver', { body: garder(a, ['ids', 'datePublication', 'heure']), meta });
+      tour.actions.push(`${r.desarchives} post${r.desarchives > 1 ? 's' : ''} ressorti${r.desarchives > 1 ? 's' : ''} des archives`);
+      return JSON.stringify(r.posts.map(resumePost));
     },
     async lire_post(a) {
       const { photos, ...reste } = await lirePost(a.id);

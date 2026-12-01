@@ -446,10 +446,15 @@ function decrireChangement(posts, evenements) {
   const supprimes = posts.filter((c) => !c.apres);
   if (posts.length === 2 && supprimes.length === 1 && !crees.length) return `Fusion de ${titre(posts.find((c) => c.apres))}`;
   if (crees.length === posts.length && posts.length > 1) return `Clonage (${posts.length} copies)`;
+  if (posts.length > 1 && posts.every((c) => c.avant && c.apres && !c.avant.archive && c.apres.archive)) return `Archivage de ${posts.length} posts`;
+  if (posts.length > 1 && posts.every((c) => c.avant && c.apres && c.avant.archive && !c.apres.archive)) return `Retour de ${posts.length} posts au calendrier`;
   if (posts.length > 1) return `${posts.length} posts modifiés`;
   const c = posts[0];
   if (!c.avant) return `Création de ${titre(c)}`;
   if (!c.apres) return `Suppression de ${titre(c)}`;
+  if (!c.avant.archive && c.apres.archive) return `Archivage de ${titre(c)}`;
+  if (c.avant.archive && !c.apres.archive) return `Retour de ${titre(c)} au calendrier`;
+  if (c.avant.archive && c.apres.archive && c.avant.archive.theme !== c.apres.archive.theme) return `Thème d’archive de ${titre(c)} : ${c.apres.archive.theme}`;
   if (c.avant.datePublication !== c.apres.datePublication) return `Déplacement de ${titre(c)}`;
   if (c.avant.statut !== c.apres.statut) return `Statut de ${titre(c)} : ${STATUT_LIBELLES[c.apres.statut]}`;
   if (JSON.stringify(c.avant.mocky) !== JSON.stringify(c.apres.mocky)) return `Visuel Mocky de ${titre(c)}`;
@@ -564,7 +569,7 @@ const messageEcheancePassee = (titres) =>
 
 /** Passe en « Publié » les posts « Planifié » arrivés à échéance. Renvoie le nombre de posts basculés. */
 function publierPostsEchus(now = new Date()) {
-  const echus = db.posts.filter((p) => p.statut === 'planifie' && echeanceAtteinte(p, now));
+  const echus = db.posts.filter((p) => p.statut === 'planifie' && !p.archive && echeanceAtteinte(p, now));
   if (!echus.length) return 0;
   echus.forEach((p) => { p.statut = 'publie'; });
   try {
@@ -617,13 +622,26 @@ function cleanPost(input, current = null) {
     if (id && !db.evenements.some((e) => e.id === id)) throw new HttpError(400, `Événement introuvable : ${id}`);
     out.eventId = id;
   }
+  // Un post archivé n'est plus au calendrier : il ne peut pas être publié tout seul.
+  if (out.statut === 'planifie' && out.archive) throw new HttpError(400, messageArchivePlanifie([out.titre]));
   // Un post déjà arrivé à échéance serait publié aussitôt : on le refuse plutôt que de changer le statut en silence.
   if (out.statut === 'planifie' && echeanceAtteinte(out)) throw new HttpError(400, messageEcheancePassee([out.titre]));
   return out;
 }
 
+/**
+ * `archive` : absent ou « non » = les posts du calendrier (sans les archives) ; « oui » = seulement les archives ;
+ * « tous » = les deux. `theme` ne garde que les archives de ce thème (sans tenir compte des majuscules ni des accents).
+ */
 function filterPosts(query) {
   let list = db.posts;
+  const archive = query.archive === undefined || query.archive === '' ? 'non' : String(query.archive);
+  if (!['non', 'oui', 'tous'].includes(archive)) throw new HttpError(400, 'archive : valeurs possibles non, oui, tous.');
+  if (archive !== 'tous') list = list.filter((p) => Boolean(p.archive) === (archive === 'oui'));
+  if (query.theme) {
+    const t = cleTheme(query.theme);
+    list = list.filter((p) => p.archive && cleTheme(p.archive.theme) === t);
+  }
   if (query.statut) {
     const wanted = query.statut.split(',').map((s) => s.trim()).filter(Boolean);
     wanted.forEach(statut);
@@ -642,6 +660,90 @@ function filterPosts(query) {
     );
   }
   return [...list].sort(byDate);
+}
+
+/* ------------------------------------------------------------------ */
+/* Archives : les posts mis de côté, rangés par thème                 */
+/* ------------------------------------------------------------------ */
+
+// Un post archivé garde tout (texte, images, statut) mais sort du calendrier, de « À valider » et de l'export.
+// Il porte `archive: { theme, depuis }`. Les validés font une réserve prête à servir, les idées attendent d'être validées.
+const THEME_MAX = 100;
+const cleTheme = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const messageArchivePlanifie = (titres) =>
+  `${titres.map((t) => `« ${t} »`).join(', ')} ${titres.length > 1 ? 'sont archivés' : 'est archivé'} : ressors-le des archives avec une date avant de le planifier.`;
+
+/** Le thème proposé quand on n'en donne pas : l'atelier ou thème du post, sinon son événement. */
+function themeParDefaut(post) {
+  if (post.atelier) return post.atelier.slice(0, THEME_MAX);
+  const ev = post.eventId ? db.evenements.find((e) => e.id === post.eventId) : null;
+  return ev ? ev.nom.slice(0, THEME_MAX) : 'Sans thème';
+}
+
+/** Retrouve un thème déjà utilisé qui s'écrit pareil (majuscules, accents) pour ne pas créer de doublon. */
+function themeExistant(theme) {
+  const cle = cleTheme(theme);
+  const deja = db.posts.find((p) => p.archive && cleTheme(p.archive.theme) === cle);
+  return deja ? deja.archive.theme : theme;
+}
+
+function postsDemandes(body) {
+  if (!body || !Array.isArray(body.ids) || !body.ids.length) throw new HttpError(400, 'Champ « ids » (liste des posts) attendu.');
+  const ids = [...new Set(body.ids)];
+  const inconnus = ids.filter((id) => !db.posts.some((p) => p.id === id));
+  if (inconnus.length) throw new HttpError(404, `Posts introuvables : ${inconnus.join(', ')}`);
+  return ids.map((id) => db.posts.find((p) => p.id === id));
+}
+
+/**
+ * Archive des posts : { ids, theme? }. Sans thème, chaque post garde le sien s'il est déjà archivé, sinon prend
+ * son atelier ou son événement. Sur des posts déjà archivés, cela change simplement leur thème.
+ * Un post « Planifié » repasse en « Validé » : il n'est plus prévu au calendrier.
+ */
+function archiverPosts(body) {
+  const posts = postsDemandes(body);
+  const demande = body.theme === undefined || body.theme === null ? '' : str(body.theme, 'theme', { max: THEME_MAX });
+  const jour = instantLocal().jour;
+  for (const p of posts) {
+    const theme = themeExistant(demande || (p.archive && p.archive.theme) || themeParDefaut(p));
+    p.archive = { theme, depuis: (p.archive && p.archive.depuis) || jour };
+    if (p.statut === 'planifie') p.statut = 'valide';
+  }
+  saveDb();
+  return { ok: true, archives: posts.length, posts };
+}
+
+/**
+ * Ressort des posts des archives : { ids, datePublication?, heure? }. Ils retrouvent le calendrier avec leur statut ;
+ * la date (et l'heure) donnée remplace l'ancienne, souvent passée.
+ */
+function desarchiverPosts(body) {
+  const posts = postsDemandes(body);
+  const nonArchives = posts.filter((p) => !p.archive);
+  if (nonArchives.length) throw new HttpError(400, `Pas dans les archives : ${nonArchives.map((p) => `« ${p.titre} »`).join(', ')}.`);
+  const nouvelleDate = date(body.datePublication, 'datePublication');
+  const nouvelleHeure = has(body, 'heure') ? heure(body.heure) : null;
+  for (const p of posts) {
+    delete p.archive;
+    if (nouvelleDate) p.datePublication = nouvelleDate;
+    if (nouvelleHeure !== null) p.heure = nouvelleHeure;
+  }
+  saveDb();
+  return { ok: true, desarchives: posts.length, posts };
+}
+
+/** Les thèmes des archives, avec combien de posts prêts (validés) et combien encore à valider. */
+function themesArchives() {
+  const themes = new Map();
+  for (const p of db.posts) {
+    if (!p.archive) continue;
+    const t = themes.get(p.archive.theme) || { theme: p.archive.theme, total: 0, prets: 0, aValider: 0 };
+    t.total += 1;
+    if (p.statut === 'valide') t.prets += 1;
+    if (p.statut === 'idee') t.aValider += 1;
+    themes.set(p.archive.theme, t);
+  }
+  return [...themes.values()].sort((a, b) => a.theme.localeCompare(b.theme, 'fr'));
 }
 
 /* ------------------------------------------------------------------ */
@@ -693,7 +795,8 @@ function clonerPost(id, body) {
       const { photos, crees } = copierPhotos(source.photos, idClone);
       fichiers.push(...crees);
       // Une copie n'est pas liée au projet Mocky de l'original : modifier son visuel ne doit pas toucher celui de l'autre post.
-      const { mocky: _projetMocky, ...sansMocky } = source;
+      // Elle n'est pas non plus archivée : cloner un post des archives, c'est en sortir une copie pour le calendrier.
+      const { mocky: _projetMocky, archive: _archive, ...sansMocky } = source;
       clones.push({ ...sansMocky, id: idClone, datePublication: d, plateformes: [...source.plateformes], statut: 'idee', photos: retirerSourceMocky(photos) });
     }
     db.posts.push(...clones);
@@ -726,6 +829,8 @@ function fusionnerPosts(body) {
     if (!p) throw new HttpError(404, `Post introuvable : ${id}`);
     return p;
   });
+  const archives = [a, b].filter((p) => p.archive);
+  if (archives.length) throw new HttpError(400, `Fusion impossible : ${archives.map((p) => `« ${p.titre} »`).join(' et ')} ${archives.length > 1 ? 'sont' : 'est'} dans les archives. Ressors-le d’abord.`);
   const garderId = body.garder === undefined || body.garder === null ? a.id : body.garder;
   if (garderId !== a.id && garderId !== b.id) throw new HttpError(400, 'Champ « garder » : indique l’identifiant de l’un des deux posts.');
   const base = garderId === a.id ? a : b;
@@ -1232,6 +1337,8 @@ route('POST', /^\/api\/posts\/statut$/, ({ body }) => {
   const inconnus = body.ids.filter((id) => !trouves.some((p) => p.id === id));
   if (inconnus.length) throw new HttpError(404, `Posts introuvables : ${inconnus.join(', ')}`);
   if (nouveau === 'planifie') {
+    const archives = trouves.filter((p) => p.archive);
+    if (archives.length) throw new HttpError(400, messageArchivePlanifie(archives.map((p) => p.titre)));
     const echus = trouves.filter((p) => echeanceAtteinte(p));
     if (echus.length) throw new HttpError(400, messageEcheancePassee(echus.map((p) => p.titre)));
   }
@@ -1241,6 +1348,11 @@ route('POST', /^\/api\/posts\/statut$/, ({ body }) => {
   saveDb();
   return { ok: true, modifies: trouves.length, statut: nouveau };
 });
+
+// Archives : { ids, theme? } pour ranger (ou changer de thème), { ids, datePublication?, heure? } pour ressortir
+route('POST', /^\/api\/posts\/archiver$/, ({ body }) => archiverPosts(body));
+route('POST', /^\/api\/posts\/desarchiver$/, ({ body }) => desarchiverPosts(body));
+route('GET', /^\/api\/archives\/themes$/, () => themesArchives());
 
 // Fusion de deux posts (ex. un Instagram + un Facebook) : { ids: [a, b], garder?, choix? } — voir fusionnerPosts
 route('POST', /^\/api\/posts\/fusionner$/, ({ body }) => fusionnerPosts(body));

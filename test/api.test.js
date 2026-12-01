@@ -530,6 +530,87 @@ test('cloner et fusionner : un carrousel est copié ou choisi en entier, dans l�
   assert.equal(fichiersImages().length, avantTout, 'plus aucune image de ces posts sur le disque');
 });
 
+test('archives : ranger par thème, sortir du calendrier, ressortir', async () => {
+  const cree = async (champs) => (await api('POST', '/api/posts', { plateformes: ['Instagram', 'Facebook'], datePublication: '2027-03-10', ...champs })).json;
+  const a = await cree({ titre: 'Réserve cuisine', atelier: 'Cuisine', statut: 'valide' });
+  const b = await cree({ titre: 'Idée de côté', eventId: 'ev-duoday' });
+  const c = await cree({ titre: 'Planifié puis archivé', statut: 'planifie', heure: '10:00' });
+  try {
+    // Sans thème : l'atelier, sinon l'événement, sinon « Sans thème »
+    const r = await api('POST', '/api/posts/archiver', { ids: [a.id, b.id, c.id] });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.archives, 3);
+    const parId = Object.fromEntries(r.json.posts.map((p) => [p.id, p]));
+    assert.equal(parId[a.id].archive.theme, 'Cuisine');
+    assert.equal(parId[b.id].archive.theme, 'DuoDay 2026');
+    assert.equal(parId[c.id].archive.theme, 'Sans thème');
+    assert.match(parId[a.id].archive.depuis, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(parId[a.id].statut, 'valide', 'le statut est gardé');
+    assert.equal(parId[c.id].statut, 'valide', 'un post planifié n’est plus prévu : il repasse « validé »');
+
+    // Hors du calendrier, de « À valider » et de l'export ; visibles avec archive=oui
+    const ids = [a.id, b.id, c.id];
+    assert.ok(!(await api('GET', '/api/posts')).json.some((p) => ids.includes(p.id)));
+    assert.ok(!(await api('GET', '/api/posts?statut=idee')).json.some((p) => ids.includes(p.id)));
+    assert.deepEqual((await api('GET', '/api/posts?archive=oui')).json.map((p) => p.id).sort(), [...ids].sort());
+    assert.equal((await api('GET', '/api/posts?archive=tous')).json.filter((p) => ids.includes(p.id)).length, 3);
+    assert.deepEqual((await api('GET', '/api/posts?archive=oui&theme=cuisine')).json.map((p) => p.id), [a.id], 'thème sans tenir compte des majuscules');
+    assert.equal((await api('GET', '/api/posts?archive=peut-etre')).status, 400);
+    const exp = await api('GET', '/api/export.xlsx?statuts=all&du=2027-03-10&au=2027-03-10', undefined, { raw: true });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(await exp.arrayBuffer()));
+    const titres = [];
+    wb.getWorksheet('Calendrier éditorial').eachRow((row) => titres.push(...row.values.filter((v) => typeof v === 'string')));
+    assert.ok(!titres.some((t) => ['Réserve cuisine', 'Idée de côté', 'Planifié puis archivé'].includes(t)), 'les archives ne sont pas exportées');
+    assert.ok((await api('GET', '/api/state')).json.posts.some((p) => p.id === a.id && p.archive), 'l’état complet les contient, marqués');
+    assert.equal((await api('GET', `/api/posts/${b.id}`)).json.archive.theme, 'DuoDay 2026', 'la fiche reste lisible');
+
+    // Les thèmes, avec les prêts et les idées
+    const themes = (await api('GET', '/api/archives/themes')).json;
+    assert.deepEqual(themes.find((t) => t.theme === 'Cuisine'), { theme: 'Cuisine', total: 1, prets: 1, aValider: 0 });
+    assert.deepEqual(themes.find((t) => t.theme === 'DuoDay 2026'), { theme: 'DuoDay 2026', total: 1, prets: 0, aValider: 1 });
+
+    // Changer de thème : un thème qui existe déjà s'écrit comme lui
+    const r2 = await api('POST', '/api/posts/archiver', { ids: [c.id], theme: 'CUISINE' });
+    assert.equal(r2.json.posts[0].archive.theme, 'Cuisine');
+    assert.equal(r2.json.posts[0].archive.depuis, parId[c.id].archive.depuis, 'la date d’archivage ne bouge pas');
+
+    // Valider une idée archivée est permis ; la planifier ne l'est pas
+    assert.equal((await api('PUT', `/api/posts/${b.id}`, { statut: 'valide' })).json.statut, 'valide');
+    assert.equal((await api('PUT', `/api/posts/${b.id}`, { statut: 'planifie', datePublication: '2099-01-01' })).status, 400);
+    assert.equal((await api('POST', '/api/posts/statut', { ids: [b.id], statut: 'planifie' })).status, 400);
+
+    // Pas de fusion avec un post archivé ; une copie, elle, va au calendrier
+    const fb = await cree({ titre: 'Facebook seul', plateformes: ['LinkedIn'] });
+    const fusion = await api('POST', '/api/posts/fusionner', { ids: [a.id, fb.id] });
+    assert.equal(fusion.status, 400);
+    assert.match(fusion.json.error, /archives/);
+    await api('DELETE', `/api/posts/${fb.id}`);
+    const { clones } = (await api('POST', `/api/posts/${a.id}/cloner`, { dates: ['2027-04-01'] })).json;
+    assert.equal(clones[0].archive, undefined);
+    assert.ok((await api('GET', '/api/posts')).json.some((p) => p.id === clones[0].id));
+    await api('DELETE', `/api/posts/${clones[0].id}`);
+
+    // Ressortir avec une nouvelle date : retour au calendrier, statut gardé
+    const sortie = await api('POST', '/api/posts/desarchiver', { ids: [a.id], datePublication: '2027-05-02', heure: '09:30' });
+    assert.equal(sortie.status, 200);
+    assert.equal(sortie.json.posts[0].archive, undefined);
+    assert.equal(sortie.json.posts[0].datePublication, '2027-05-02');
+    assert.equal(sortie.json.posts[0].heure, '09:30');
+    assert.equal(sortie.json.posts[0].statut, 'valide');
+    assert.ok((await api('GET', '/api/posts')).json.some((p) => p.id === a.id));
+    assert.equal((await api('POST', '/api/posts/desarchiver', { ids: [a.id] })).status, 400, 'déjà sorti');
+    assert.equal((await api('POST', '/api/posts/desarchiver', { ids: [b.id], datePublication: '2027-02-30' })).status, 400);
+
+    // Entrées invalides
+    assert.equal((await api('POST', '/api/posts/archiver', {})).status, 400);
+    assert.equal((await api('POST', '/api/posts/archiver', { ids: ['po-inconnu'] })).status, 404);
+    assert.equal((await api('POST', '/api/posts/archiver', { ids: [a.id], theme: 'x'.repeat(101) })).status, 400);
+  } finally {
+    for (const p of [a, b, c]) await api('DELETE', `/api/posts/${p.id}`);
+  }
+});
+
 test('déplacer un post : la date change, le reste est conservé', async () => {
   const { json: post } = await api('POST', '/api/posts', {
     titre: 'À déplacer', datePublication: '2026-11-10', heure: '11:30', plateformes: ['Instagram', 'Facebook'], statut: 'valide',
