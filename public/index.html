@@ -670,6 +670,8 @@ dialog[open]>#dock{animation:apparait-tard .3s linear}
 .kb-compte{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:11px 14px;border:1.5px solid var(--line);border-radius:var(--r-m)}
 .kb-compte>div{flex:1;min-width:200px;display:grid}
 .kb-compte .hint{overflow-wrap:anywhere}
+.tag-mocky{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:999px;background:var(--denim-pale);color:var(--denim-ink);font-size:12.5px;font-weight:700;vertical-align:middle}
+.envoi-etapes{display:grid;gap:6px;margin:0;padding-left:22px}
 .kb-session{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
 .kb-session[hidden]{display:none}
 </style>
@@ -1259,6 +1261,9 @@ function render() {
   hydratePhotos(main);
 }
 
+/** Un post arrivé par un export de Mocky (Réglages → Mocky). */
+const marqueEnvoi = (p) => (p.envoiMocky ? `<span class="tag-mocky" title="${esc(`Envoyé par « ${p.envoiMocky.nom} » le ${dateCourte(p.envoiMocky.date)}`)}">Envoyé par Mocky</span>` : '');
+
 /* ---- pastille d’un post ---- */
 function chip(p) {
   const nets = p.plateformes.map(badgeReseau).join('');
@@ -1409,7 +1414,7 @@ function validateView() {
     return `<article class="card idea${past ? ' past' : ''}" aria-labelledby="t-${esc(p.id)}">
       <div class="cdate"><small>${JOURS_COURTS[weekday(p.datePublication)]}</small><span class="n">${dayNum(p.datePublication)}</span><small>${MOIS_COURTS[monthIdx(p.datePublication)]}</small></div>
       <div>
-        <h3 id="t-${esc(p.id)}">${escBr(p.titre)}${past ? '<span class="tag-past">Date passée</span>' : ''}</h3>
+        <h3 id="t-${esc(p.id)}">${escBr(p.titre)}${past ? '<span class="tag-past">Date passée</span>' : ''}${marqueEnvoi(p)}</h3>
         <p class="meta"><span class="nets">${p.plateformes.map(badgeReseau).join('')}</span>${p.heure ? `${heureFr(p.heure)} sur ` : 'Sur '}${esc(listeFr(p.plateformes))}${p.atelier ? `. Atelier : ${escBr(p.atelier)}` : ''}</p>
         ${p.description ? `<p class="legende">${escBr(p.description)}</p>` : ''}
         ${p.hashtags ? `<p class="tags">${escBr(p.hashtags)}</p>` : ''}
@@ -1593,6 +1598,7 @@ function postForm(p, isNew) {
     <form class="dr-form" data-form="post" data-id="${esc(p.id || '')}" ${isNew ? '' : 'data-edit'} novalidate>
       <div class="dr-body">
         <div class="form-error" role="alert" hidden></div>
+        ${p.envoiMocky ? `<p class="hint">Envoyé par Mocky (« ${esc(p.envoiMocky.nom)} ») le ${esc(dateCourte(p.envoiMocky.date))}.</p>` : ''}
         ${isNew ? '' : p.archive ? `<div class="arch-note">${icon('i-archive')}<p>Dans les archives, thème <strong>« ${esc(p.archive.theme)} »</strong>${p.archive.depuis ? `, depuis le ${esc(dateLongue(p.archive.depuis))}` : ''}. Ce post n’apparaît ni au calendrier, ni dans « À valider », ni dans l’export.</p></div>
         <div class="dr-tools" role="group" aria-label="Autres actions sur ce post">
           <button type="button" class="btn small" data-action="unarchive-post" data-id="${esc(p.id)}">${icon('i-cal')}Ressortir</button>
@@ -3225,6 +3231,12 @@ function afficherReglagesMocky(main, entete) {
           <p class="hint">Dans Mocky : Réglages → Assistants connectés → Clés d’assistant. L’administrateur de Mocky doit avoir activé les assistants et les clés (Admin → Assistants (MCP)). Si Calendy et Mocky tournent sur la même machine et que le test échoue, mets l’adresse interne de Mocky (par exemple http://mocky:8787) : les liens « Ouvrir dans Mocky » garderont l’adresse publique.</p></details>
       </section>
 
+      <section class="regl-section" aria-labelledby="mkTitreEnvois">
+        <h3 id="mkTitreEnvois">Recevoir des exports de Mocky</h3>
+        <p class="hint">Dans Mocky, « Envoyer vers une application… » dépose un visuel dans Calendy : il arrive dans « À valider » avec son titre, sa date et ses images. Rien n’est validé ni publié tout seul.</p>
+        <div id="mkEnvois" aria-live="polite"><p class="hint">Chargement…</p></div>
+      </section>
+
       <section class="regl-section" aria-labelledby="mkTitreCreation">
         <h3 id="mkTitreCreation">Création des visuels</h3>
         <fieldset><legend>Qui écrit le visuel</legend>
@@ -3274,6 +3286,71 @@ function afficherReglagesMocky(main, entete) {
   form.addEventListener('change', (e) => { if (e.target.name === 'redacteur') form.querySelector('#mkPrerequis').hidden = e.target.value !== 'calendy'; });
   form.addEventListener('submit', (e) => { e.preventDefault(); enregistrerMocky(form).catch(() => {}); });
   remplirListesModeles(form);
+  chargerEnvois();
+}
+
+/* ---- réglages : exports reçus de Mocky ---- */
+async function chargerEnvois() {
+  if (!$('#mkEnvois')) return;
+  const s = state.session || (await api('GET', '/api/session').catch(() => null));
+  if (s && s.acces === 'kosmy') {
+    dessinerEnvois('<p class="hint">Les clés d’envoi se créent avec le jeton d’accès de Calendy, pas depuis une connexion par Kosmy Board.</p>');
+    return;
+  }
+  try { dessinerEnvois(await api('GET', '/api/mocky/envois')); } catch (err) { dessinerEnvois(`<p class="hint">${esc(err.message)}</p>`); }
+}
+
+function dessinerEnvois(r) {
+  const zone = $('#mkEnvois');
+  if (!zone) return;
+  if (typeof r === 'string') { zone.innerHTML = r; return; }
+  state.envois = r;
+  const liste = r.cles.map((c) => `<li class="kb-compte"><div><strong>${esc(c.nom)}</strong><span class="hint">Autorisé le ${esc(dateCourte(c.creeLe))} · ${c.dernierEnvoi ? `dernier envoi le ${esc(dateCourte(c.dernierEnvoi))}` : 'aucun envoi pour l’instant'}</span></div><button type="button" class="btn small no" data-action="envoi-retirer" data-id="${esc(c.id)}" data-nom="${esc(c.nom)}">Retirer</button></li>`).join('');
+  zone.innerHTML = `<div class="reglages-envois" style="display:grid;gap:12px">${liste ? `<ul class="kb-comptes">${liste}</ul>` : '<p class="hint">Aucun Mocky autorisé pour l’instant.</p>'}
+    <div class="boutons"><button type="button" class="btn" data-action="envoi-ajouter"${r.cles.length >= r.max ? ' disabled' : ''}>${icon('i-plus')}Autoriser un Mocky</button></div></div>`;
+}
+
+/** Crée une clé d'envoi, puis montre quoi copier dans Mocky : la clé n'est visible qu'à ce moment-là. */
+function ajouterEnvoi() {
+  const dlg = ouvrirAction(`<form class="modal-form">${actionHead('Autoriser un Mocky')}<div class="am-body">
+    <p class="blk">Calendy crée une clé pour ce Mocky. Elle lui permet d’envoyer des posts à valider, et rien d’autre : il ne voit pas le reste du calendrier et ne peut rien supprimer.</p>
+    <label class="f"><span>Nom</span><input type="text" name="nom" maxlength="60" required value="Mocky"><span class="hint">Pour le reconnaître, si plusieurs Mocky t’envoient des posts.</span></label>
+    <p class="form-error" role="alert" hidden></p></div>
+    <div class="modal-foot"><button type="button" class="btn" data-action="close-dialog">Annuler</button><button type="submit" class="btn primary">Créer la clé</button></div>
+  </form>`);
+  const form = dlg.querySelector('form');
+  form.elements.nom.select();
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    soumettreAction(form, async () => {
+      const r = await api('POST', '/api/mocky/envois', { nom: form.elements.nom.value });
+      dessinerEnvois(r);
+      montrerCleEnvoi(r);
+    });
+  });
+}
+
+function montrerCleEnvoi(r) {
+  const adresse = r.adresse || window.location.origin;
+  const hote = new URL(adresse).hostname;
+  const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[)/.test(hote) || !hote.includes('.') || hote.endsWith('.local');
+  const ligne = (nom, valeur) => `<div class="kb-adresse"><span>${nom}</span><div><code>${esc(valeur)}</code>${boutonCopie(`data-action="kb-copier" data-texte="${esc(valeur)}"`, nom.toLowerCase())}</div></div>`;
+  ouvrirAction(`<div class="modal-form">${actionHead('À copier dans Mocky')}<div class="am-body">
+    <div class="blk" style="display:grid;gap:14px">
+      <ol class="envoi-etapes"><li>Dans Mocky, sur un visuel : <strong>Envoyer vers une application…</strong></li><li><strong>Connecter une application</strong> → <strong>Calendy</strong>.</li><li>Colle l’adresse et le jeton ci-dessous, puis <strong>Connecter</strong>.</li></ol>
+      ${ligne('Adresse', adresse)}
+      ${ligne('Jeton', r.cle)}
+      <p class="hint"><strong>Copie le jeton maintenant</strong> : il ne sera plus affiché.</p>
+      ${local ? `<div class="alert">${icon('i-warn')}<p>Mocky n’envoie que vers une adresse joignable sur Internet : « ${esc(hote)} » sera refusée. Donne-lui l’adresse publique de Calendy.</p></div>` : ''}
+    </div></div>
+    <div class="modal-foot"><button type="button" class="btn primary" data-action="close-dialog">C’est fait</button></div>
+  </div>`);
+}
+
+async function retirerEnvoi(id, nom) {
+  if (!window.confirm(`Retirer « ${nom} » ? Ce Mocky ne pourra plus envoyer de posts. Ceux déjà reçus restent dans Calendy.`)) return;
+  dessinerEnvois(await api('DELETE', `/api/mocky/envois/${encodeURIComponent(id)}`));
+  toast(`« ${nom} » ne peut plus envoyer de posts.`);
 }
 
 const FORMATS_MOCKY = { 'social-square': 'Carré 1:1 (1080 × 1080)', 'social-portrait': 'Portrait 4:5 (1080 × 1350)', 'social-story': 'Story 9:16 (1080 × 1920)', 'social-landscape': 'Paysage 1,91:1 (1200 × 628)' };
@@ -3768,6 +3845,8 @@ document.addEventListener('click', (e) => {
     case 'mocky-modifier': guard(() => lancerMocky(t, 'modifier')); break;
     case 'mocky-reprendre': guard(() => lancerMocky(t, 'reprendre')); break;
     case 'mocky-canva': guard(() => telechargerCanva(d.id, d.slot)); break;
+    case 'envoi-ajouter': ajouterEnvoi(); break;
+    case 'envoi-retirer': guard(() => retirerEnvoi(d.id, d.nom)); break;
     case 'mk-tester': testerMocky(t.closest('form'), t); break;
     case 'mk-ajouter-theme': {
       const form = t.closest('form');
