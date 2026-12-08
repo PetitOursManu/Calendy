@@ -253,6 +253,8 @@ test('session du Board : le calendrier oui, les réglages de connexion non', asy
   assert.equal(s.acces, 'kosmy');
   assert.equal(s.compte.sub, 'sub-alice');
   assert.equal((await appel('GET', '/api/kosmy-board/reglages', { token: '', cookie: session })).status, 403);
+  assert.equal((await appel('GET', '/api/mocky/envois', { token: '', cookie: session })).status, 403);
+  assert.equal((await appel('POST', '/api/mocky/envois', { token: '', cookie: session, body: { nom: 'x' } })).status, 403);
   assert.equal((await appel('PUT', '/api/kosmy-board/reglages', { token: '', cookie: session, body: { admissionAuto: true } })).status, 403);
   assert.equal((await appel('POST', '/api/kosmy-board/retirer', { token: '', cookie: session, body: { sub: 'sub-alice', jeton: TOKEN } })).status, 403);
   // Un cookie trafiqué ne passe pas.

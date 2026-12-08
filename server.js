@@ -30,6 +30,7 @@ const crypto = require('node:crypto');
 const ExcelJS = require('exceljs');
 const { creerAgent } = require('./agent.js');
 const { creerMocky } = require('./mocky.js');
+const { creerEnvoisMocky } = require('./envois-mocky.js');
 const { creerKosmyBoard, OidcErreur, LOGIN_PATH, CALLBACK_PATH } = require('./kosmy-board.js');
 const { creerAdminBoard } = require('./kosmy-board-admin.js');
 const { creerUtilisateursBoard, refusRestrictions } = require('./kosmy-board-users.js');
@@ -276,7 +277,7 @@ function lireCorpsBrut(req, max) {
  * Enregistre une image envoyée en corps brut. Par défaut elle est ajoutée à la fin des images du visuel (carrousel) ;
  * avec `remplacer`, elle prend la place de toutes les images du visuel.
  */
-async function enregistrerPhoto(req, id, slot, { remplacer = false } = {}) {
+async function enregistrerPhoto(req, id, slot, { remplacer = false, meta } = {}) {
   const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   if (type !== 'image/jpeg' && type !== 'image/png') {
     throw new HttpError(415, 'Content-Type image/jpeg ou image/png requis.');
@@ -304,7 +305,7 @@ async function enregistrerPhoto(req, id, slot, { remplacer = false } = {}) {
     post.photos[slot] = remplacer ? [nouvelle] : [...anciennes, nouvelle];
     saveDb();
     return post;
-  });
+  }, meta ? meta() : undefined);
 }
 
 /* ------------------------------------------------------------------ */
@@ -483,7 +484,8 @@ function etatHistorique() {
     if (!pile.length) return null;
     const e = pile[pile.length - 1];
     const n = e.groupe ? pile.filter((x) => x.groupe === e.groupe).length : 1;
-    return { libelle: n > 1 ? `${n} modifications de l’agent` : e.libelle, source: e.source };
+    const lot = e.source === 'envoi-mocky' ? `Envoi de Mocky (« ${((e.posts[0].apres || e.posts[0].avant) || {}).titre} »)` : `${n} modifications de l’agent`;
+    return { libelle: n > 1 ? lot : e.libelle, source: e.source };
   };
   return { annuler: resume(historique.annuler), retablir: resume(historique.retablir) };
 }
@@ -796,7 +798,7 @@ function clonerPost(id, body) {
       fichiers.push(...crees);
       // Une copie n'est pas liée au projet Mocky de l'original : modifier son visuel ne doit pas toucher celui de l'autre post.
       // Elle n'est pas non plus archivée : cloner un post des archives, c'est en sortir une copie pour le calendrier.
-      const { mocky: _projetMocky, archive: _archive, ...sansMocky } = source;
+      const { mocky: _projetMocky, envoiMocky: _envoi, archive: _archive, ...sansMocky } = source;
       clones.push({ ...sansMocky, id: idClone, datePublication: d, plateformes: [...source.plateformes], statut: 'idee', photos: retirerSourceMocky(photos) });
     }
     db.posts.push(...clones);
@@ -1219,6 +1221,43 @@ const mocky = creerMocky({
     return ev ? `${ev.nom} (${periodeFr(ev.dateDebut, ev.dateFin || ev.dateDebut)})` : '';
   },
   appliquer: appliquerVisuelMocky,
+});
+
+/* Exports envoyés par Mocky, avec une clé d'envoi (envois-mocky.js) */
+
+const ENVOI_DELAI = 2 * 60_000;
+
+/** Un envoi de Mocky, c'est un post puis ses images, en plusieurs requêtes : elles s'annulent d'un coup. */
+function groupeEnvoi(id) {
+  const e = historique.annuler[historique.annuler.length - 1];
+  const suite = e && e.groupe && e.groupe.startsWith(`envoi-${id}-`) && Date.now() - Date.parse(e.date) < ENVOI_DELAI;
+  return { source: 'envoi-mocky', groupe: suite ? e.groupe : `envoi-${id}-${crypto.randomBytes(4).toString('hex')}` };
+}
+
+const envoisMocky = creerEnvoisMocky({
+  dataDir: DATA_DIR,
+  HttpError,
+  envoyer: (res, status, corps) => send(res, status, corps, SECURITY_HEADERS),
+  lireCorps: readBody,
+  posts: {
+    lister: (query) => filterPosts(query),
+    lire: (id) => db.posts.find((p) => p.id === id),
+    creer: (champs, marque) => {
+      const post = { id: newId('po'), ...cleanPost(champs), envoiMocky: marque };
+      return avecHistorique(() => {
+        db.posts.push(post);
+        saveDb();
+        return post;
+      }, groupeEnvoi(post.id));
+    },
+    modifier: (id, champs) => avecHistorique(() => {
+      const i = db.posts.findIndex((p) => p.id === id);
+      db.posts[i] = cleanPost(champs, db.posts[i]);
+      saveDb();
+      return db.posts[i];
+    }, groupeEnvoi(id)),
+    image: (req, id, slot, remplacer) => enregistrerPhoto(req, id, slot, { remplacer, meta: () => groupeEnvoi(id) }),
+  },
 });
 
 const kosmy = creerKosmyBoard({ dataDir: DATA_DIR, HttpError, jetonDefini: Boolean(TOKEN) });
@@ -1723,6 +1762,13 @@ async function handle(req, res) {
   // Ce que la page de connexion a besoin de savoir sans être connectée : la connexion par le Board est-elle proposée ?
   if (req.method === 'GET' && pathname === '/api/kosmy-board/etat') return send(res, 200, { actif: kosmy.actif() }, SECURITY_HEADERS);
 
+  // Une clé d'envoi Mocky (Réglages → Mocky) n'ouvre que le dépôt de posts à valider, même si Calendy n'a pas de jeton.
+  const cleEnvoi = envoisMocky.reconnaitre(jetonRecu(req));
+  if (cleEnvoi) {
+    publierPostsEchus();
+    return envoisMocky.traiter(req, res, pathname, query, cleEnvoi);
+  }
+
   // Accès : le jeton (accès complet), sinon une session ouverte par Kosmy Board (le calendrier, pas les réglages de connexion).
   let acces = { type: TOKEN ? 'jeton' : 'ouvert' };
   if (pathname !== '/api/health' && !tokenOk(req)) {
@@ -1732,6 +1778,7 @@ async function handle(req, res) {
   }
 
   if (await apiKosmy(req, res, pathname, acces)) return;
+  if (await envoisMocky.reglages(req, res, pathname, acces)) return;
 
   // Restrictions d'un compte Kosmy Board (choisies par un administrateur du Board) : lecture seule, agent IA.
   if (acces.type === 'kosmy') {

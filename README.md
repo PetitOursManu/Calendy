@@ -163,6 +163,24 @@ Dans la fiche, la liste « Automatique : … » annonce le modèle retenu, et on
 
 L'adresse est celle où l'on ouvre Mocky (avec ou sans `/mcp`). Si Calendy et Mocky tournent sur la même machine et que le test de connexion échoue, mets l'adresse **interne** de Mocky (par exemple `http://mocky:8787`) : le serveur de Calendy l'utilise pour parler à Mocky et télécharger les fichiers, tandis que les liens « Ouvrir dans Mocky » gardent l'adresse publique que Mocky donne. Calendy garde l'adresse de Mocky et la clé sur son serveur (`mocky.json`, ou les variables `MOCKY_URL` et `MOCKY_API_KEY`) ; la clé n'est jamais renvoyée au navigateur. Il faut une version de Mocky qui propose les outils `export_screen` et `list_templates`.
 
+### Recevoir des exports de Mocky
+
+Dans l'autre sens, Mocky peut **envoyer un visuel dans Calendy** (menu **Envoyer vers une application…** d'un écran, ou **Envoyer dans Calendy** d'une campagne). Il arrive dans « À valider » comme **idée**, avec son titre, sa date, ses réseaux et une image par page, et porte la mention « Envoyé par Mocky ». Rien n'est validé ni publié tout seul.
+
+Mise en place, une fois :
+
+1. Dans Calendy : **Réglages → Mocky → Recevoir des exports de Mocky → Autoriser un Mocky**. Calendy affiche une adresse et un jeton ; copie le jeton tout de suite, il n'est plus montré ensuite.
+2. Dans Mocky : **Envoyer vers une application… → Connecter une application → Calendy**, colle l'adresse et le jeton.
+
+À savoir :
+- Ce jeton est une **clé d'envoi** : elle permet de déposer des idées et leurs images, et de mettre à jour ce que Mocky a déjà envoyé. Elle ne voit pas les autres posts, ne valide pas et ne supprime pas. Ne donne donc plus `CALENDY_TOKEN` à Mocky.
+- **Retirer** un Mocky coupe ses envois ; les posts déjà reçus restent.
+- Renvoyer le même visuel (même titre, même date, mêmes réseaux) remplace les images du post au lieu d'en créer un second. Le texte écrit dans Calendy n'est jamais touché. Les images du visuel sont toutes remplacées, y compris celles ajoutées à la main (Annuler reste possible).
+- Les posts envoyés auparavant avec `CALENDY_TOKEN` ne sont pas reconnus par une clé d'envoi : les renvoyer crée de nouvelles idées.
+- Un envoi s'annule d'un coup avec **Annuler**, images comprises.
+- Mocky n'envoie que vers une adresse **joignable sur Internet** (pas `localhost` ni une adresse du réseau local), sans redirection : donne bien l'adresse en `https://`.
+- Créer ou retirer une clé demande d'être connecté avec le jeton d'accès de Calendy, pas par Kosmy Board.
+
 ### Export Excel
 
 Le bouton **Exporter en Excel** ouvre une fenêtre : statuts à inclure (validés, planifiés et publiés par défaut), période, et un compteur qui annonce combien de posts seront exportés. Le fichier contient deux feuilles :
@@ -223,7 +241,7 @@ Au premier accès, la page demande le jeton et le garde dans le navigateur. Le c
 
 Au démarrage, les journaux du conteneur indiquent `Jeton d'accès actif : N caractères` (jamais la valeur). Le serveur ignore les espaces, retours à la ligne et guillemets qui entoureraient le jeton. Si la page répond « jeton refusé », compare ce nombre avec la longueur du jeton collé ; un refus écrit aussi `Jeton refusé : X caractères reçus, Y attendus` dans les journaux. Après avoir modifié la variable, il faut **redéployer** l'application. Évite `$` et `#` dans le jeton (certains hébergeurs les interprètent) : `openssl rand -hex 24` ne produit que des chiffres et des lettres.
 
-Sauvegarde : copie `data.json` **et le dossier `images`** du volume. `historique.json` (annulations), `agent.json` (réglages et clé de l'agent) et `kosmy-board.json` (connexion avec Kosmy Board, secret client compris) y sont aussi ; ne partage pas ces deux derniers.
+Sauvegarde : copie `data.json` **et le dossier `images`** du volume. `historique.json` (annulations), `agent.json` (réglages et clé de l'agent), `envois-mocky.json` (empreintes des clés d'envoi) et `kosmy-board.json` (connexion avec Kosmy Board, secret client compris) y sont aussi ; ne partage pas ces deux derniers.
 
 ## Se connecter avec Kosmy Board
 
@@ -304,7 +322,7 @@ Pour le connecteur : `CALENDY_URL` (défaut `http://127.0.0.1:3000`), `CALENDY_T
 ## Pour les développeurs
 
 ```bash
-npm test                # 131 tests : API, photos, clonage, fusion, export Excel, connecteur MCP, historique, agent IA, visuels Mocky, connexion, admin et utilisateurs Kosmy Board
+npm test                # 141 tests : API, photos, clonage, fusion, export Excel, connecteur MCP, historique, agent IA, visuels et exports Mocky, connexion, admin et utilisateurs Kosmy Board
 npm run build:mcp       # régénère dist/calendy-mcp.js après un changement de mcp.js
 npm run test:bundle     # relance les tests du connecteur sur le fichier empaqueté
 ```
@@ -347,6 +365,7 @@ API REST, sous `/api` (JSON, en-tête `Authorization: Bearer <jeton>` si un jeto
 | `POST /kosmy-board/relier` | Jeton seulement. Répond `{ url }` : l'adresse du Board où envoyer le navigateur pour relier un compte |
 | `POST /kosmy-board/retirer` | Jeton seulement : `{ "sub": "…", "jeton": "…" }` (le jeton est redemandé) |
 | `POST /kosmy-board/deconnexion` | Ferme la session ouverte par Kosmy Board |
+| `GET/POST /mocky/envois`, `DELETE /mocky/envois/:id` | Clés d'envoi des Mocky autorisés. Une clé d'envoi n'ouvre que `GET/POST /posts`, `GET/PUT /posts/:id` et l'envoi d'images, sur les posts venus de Mocky |
 | `GET /kosmy-board/admin`, `GET/POST /kosmy-board/admin/{section}` | Admin dans Kosmy Board : jeton du Board seulement (pas `CALENDY_TOKEN` ni la session), voir « Admin dans Kosmy Board » |
 | `GET /kosmy-board/users`, `PUT/DELETE /kosmy-board/users/{sub}` | Utilisateurs gérés par Kosmy Board : jeton du Board seulement, voir « Utilisateurs gérés par Kosmy Board » |
 
