@@ -32,6 +32,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { t, langueCourante } = require('./i18n.js');
 const { AccesErreur, messageAcces, verifierAcces, roleDe, valeursDe, restrictionsDe, ROLE_ADMIN } = require('./kosmy-board-users.js');
 
 const LOGIN_PATH = '/auth/kosmy-board/login';
@@ -126,29 +127,29 @@ function decoderPartie(partie) {
  */
 function verifierSignature(jwt, cles, nom = 'ID token') {
   const parties = String(jwt || '').split('.');
-  if (parties.length !== 3) throw new OidcErreur('jeton', `${nom} illisible.`);
+  if (parties.length !== 3) throw new OidcErreur('jeton', t('{nom} illisible.', { nom: t(nom) }));
   let entete;
   let charge;
   try {
     entete = decoderPartie(parties[0]);
     charge = decoderPartie(parties[1]);
   } catch {
-    throw new OidcErreur('jeton', `${nom} illisible.`);
+    throw new OidcErreur('jeton', t('{nom} illisible.', { nom: t(nom) }));
   }
-  if (!entete || typeof entete !== 'object' || !charge || typeof charge !== 'object') throw new OidcErreur('jeton', `${nom} illisible.`);
-  if (entete.alg !== 'RS256') throw new OidcErreur('jeton', `Algorithme de signature refusé : ${entete.alg}.`);
+  if (!entete || typeof entete !== 'object' || !charge || typeof charge !== 'object') throw new OidcErreur('jeton', t('{nom} illisible.', { nom: t(nom) }));
+  if (entete.alg !== 'RS256') throw new OidcErreur('jeton', t('Algorithme de signature refusé : {alg}.', { alg: entete.alg }));
   const rsa = (cles || []).filter((k) => k && k.kty === 'RSA' && (!k.use || k.use === 'sig') && (!k.alg || k.alg === 'RS256'));
   const cle = entete.kid ? rsa.find((k) => k.kid === entete.kid) : rsa.length === 1 ? rsa[0] : null;
-  if (!cle) throw new OidcErreur('cle', 'Clé de signature inconnue.');
+  if (!cle) throw new OidcErreur('cle', t('Clé de signature inconnue.'));
   let publique;
   try {
     publique = crypto.createPublicKey({ key: { kty: cle.kty, n: cle.n, e: cle.e }, format: 'jwk' });
   } catch {
-    throw new OidcErreur('jeton', 'Clé de signature illisible.');
+    throw new OidcErreur('jeton', t('Clé de signature illisible.'));
   }
   const signee = Buffer.from(`${parties[0]}.${parties[1]}`);
   const ok = crypto.verify('RSA-SHA256', signee, publique, Buffer.from(parties[2], 'base64url'));
-  if (!ok) throw new OidcErreur('jeton', `Signature de l’${nom} invalide.`);
+  if (!ok) throw new OidcErreur('jeton', t('Signature de l’{nom} invalide.', { nom: t(nom) }));
   return { entete, charge };
 }
 
@@ -159,15 +160,15 @@ function verifierSignature(jwt, cles, nom = 'ID token') {
 function verifierIdToken(idToken, { cles, emetteur, clientId, nonce, maintenant = Date.now() }) {
   const { charge } = verifierSignature(idToken, cles);
 
-  if (charge.iss !== emetteur) throw new OidcErreur('jeton', 'ID token d’un autre émetteur.');
+  if (charge.iss !== emetteur) throw new OidcErreur('jeton', t('ID token d’un autre émetteur.'));
   const aud = Array.isArray(charge.aud) ? charge.aud : [charge.aud];
-  if (!aud.includes(clientId)) throw new OidcErreur('jeton', 'ID token destiné à une autre appli.');
-  if (aud.length > 1 && charge.azp !== clientId) throw new OidcErreur('jeton', 'ID token destiné à une autre appli.');
+  if (!aud.includes(clientId)) throw new OidcErreur('jeton', t('ID token destiné à une autre appli.'));
+  if (aud.length > 1 && charge.azp !== clientId) throw new OidcErreur('jeton', t('ID token destiné à une autre appli.'));
   const sec = Math.floor(maintenant / 1000);
-  if (typeof charge.exp !== 'number' || charge.exp + TOLERANCE_HORLOGE < sec) throw new OidcErreur('jeton', 'ID token expiré.');
-  if (typeof charge.iat === 'number' && charge.iat - TOLERANCE_HORLOGE > sec) throw new OidcErreur('jeton', 'ID token daté du futur.');
-  if (!charge.nonce || !egal(charge.nonce, nonce)) throw new OidcErreur('jeton', 'Nonce invalide.');
-  if (typeof charge.sub !== 'string' || !charge.sub) throw new OidcErreur('jeton', 'ID token sans identifiant (sub).');
+  if (typeof charge.exp !== 'number' || charge.exp + TOLERANCE_HORLOGE < sec) throw new OidcErreur('jeton', t('ID token expiré.'));
+  if (typeof charge.iat === 'number' && charge.iat - TOLERANCE_HORLOGE > sec) throw new OidcErreur('jeton', t('ID token daté du futur.'));
+  if (!charge.nonce || !egal(charge.nonce, nonce)) throw new OidcErreur('jeton', t('Nonce invalide.'));
+  if (typeof charge.sub !== 'string' || !charge.sub) throw new OidcErreur('jeton', t('ID token sans identifiant (sub).'));
   return charge;
 }
 
@@ -181,21 +182,21 @@ function verifierIdToken(idToken, { cles, emetteur, clientId, nonce, maintenant 
 function verifierJetonAdmin(jeton, { cles, emetteur, clientId, methode, chemin, maintenant = Date.now() }) {
   const { entete, charge } = verifierSignature(jeton, cles, 'jeton d’admin');
   const typ = String(entete.typ || '').toLowerCase().replace(/^application\//, '');
-  if (typ !== ADMIN_TYP) throw new OidcErreur('jeton', 'Ce n’est pas un jeton d’admin du Board.');
-  if (charge.iss !== emetteur) throw new OidcErreur('jeton', 'Jeton d’un autre émetteur.');
+  if (typ !== ADMIN_TYP) throw new OidcErreur('jeton', t('Ce n’est pas un jeton d’admin du Board.'));
+  if (charge.iss !== emetteur) throw new OidcErreur('jeton', t('Jeton d’un autre émetteur.'));
   const aud = Array.isArray(charge.aud) ? charge.aud : [charge.aud];
-  if (!aud.includes(clientId)) throw new OidcErreur('jeton', 'Jeton destiné à une autre appli.');
+  if (!aud.includes(clientId)) throw new OidcErreur('jeton', t('Jeton destiné à une autre appli.'));
   const sec = Math.floor(maintenant / 1000);
-  if (typeof charge.exp !== 'number' || charge.exp + ADMIN_TOLERANCE < sec) throw new OidcErreur('jeton', 'Jeton expiré.');
+  if (typeof charge.exp !== 'number' || charge.exp + ADMIN_TOLERANCE < sec) throw new OidcErreur('jeton', t('Jeton expiré.'));
   if (typeof charge.iat !== 'number' || charge.iat - ADMIN_TOLERANCE > sec || sec - charge.iat > ADMIN_AGE_MAX + ADMIN_TOLERANCE) {
-    throw new OidcErreur('jeton', 'Jeton trop ancien ou daté du futur.');
+    throw new OidcErreur('jeton', t('Jeton trop ancien ou daté du futur.'));
   }
-  if (charge.htm !== methode) throw new OidcErreur('jeton', 'Jeton fait pour une autre méthode.');
+  if (charge.htm !== methode) throw new OidcErreur('jeton', t('Jeton fait pour une autre méthode.'));
   let htu = '';
   try { htu = new URL(charge.htu).pathname.replace(/\/+$/, ''); } catch { /* refusé juste en dessous */ }
-  if (!htu || !htu.endsWith(chemin)) throw new OidcErreur('jeton', 'Jeton fait pour une autre adresse.');
-  if (typeof charge.jti !== 'string' || !charge.jti || charge.jti.length > 200) throw new OidcErreur('jeton', 'Jeton sans identifiant (jti).');
-  if (typeof charge.sub !== 'string' || !charge.sub) throw new OidcErreur('jeton', 'Jeton sans identifiant de compte (sub).');
+  if (!htu || !htu.endsWith(chemin)) throw new OidcErreur('jeton', t('Jeton fait pour une autre adresse.'));
+  if (typeof charge.jti !== 'string' || !charge.jti || charge.jti.length > 200) throw new OidcErreur('jeton', t('Jeton sans identifiant (jti).'));
+  if (typeof charge.sub !== 'string' || !charge.sub) throw new OidcErreur('jeton', t('Jeton sans identifiant de compte (sub).'));
   return charge;
 }
 
@@ -278,26 +279,26 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
   }
 
   function modifier(body, base) {
-    if (!jetonDefini) throw new HttpError(409, 'Définis d’abord CALENDY_TOKEN sur le serveur : sans jeton, Calendy est ouvert à tous et la connexion unique n’a pas de sens.');
-    if (!body || typeof body !== 'object') throw new HttpError(400, 'Réglages attendus.');
+    if (!jetonDefini) throw new HttpError(409, t('Définis d’abord CALENDY_TOKEN sur le serveur : sans jeton, Calendy est ouvert à tous et la connexion unique n’a pas de sens.'));
+    if (!body || typeof body !== 'object') throw new HttpError(400, t('Réglages attendus.'));
     const r = lire();
     if (body.emetteur !== undefined) {
       if (String(body.emetteur).trim() === '') r.emetteur = '';
       else {
         const e = normaliserEmetteur(body.emetteur);
-        if (!e) throw new HttpError(400, 'Émetteur : une adresse http(s) complète, par exemple https://board.mondomaine.fr/oidc.');
+        if (!e) throw new HttpError(400, t('Émetteur : une adresse http(s) complète, par exemple https://board.mondomaine.fr/oidc.'));
         r.emetteur = e;
       }
     }
     if (body.clientId !== undefined) {
       const id = String(body.clientId ?? '').trim();
-      if (id.length > 200) throw new HttpError(400, 'Identifiant client trop long.');
+      if (id.length > 200) throw new HttpError(400, t('Identifiant client trop long.'));
       r.clientId = id;
     }
     // Secret en écriture seule : une chaîne vide le garde, null le retire.
     if (body.secret === null) r.secret = '';
     else if (typeof body.secret === 'string' && body.secret.trim()) {
-      if (body.secret.length > 500) throw new HttpError(400, 'Secret client trop long.');
+      if (body.secret.length > 500) throw new HttpError(400, t('Secret client trop long.'));
       r.secret = body.secret.trim();
     }
     if (body.admissionAuto !== undefined) r.admissionAuto = body.admissionAuto === true;
@@ -310,7 +311,7 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
     const r = lire();
     const avant = r.comptes.length;
     r.comptes = r.comptes.filter((c) => c.sub !== sub);
-    if (r.comptes.length === avant) throw new HttpError(404, 'Ce compte Kosmy Board n’est pas dans la liste.');
+    if (r.comptes.length === avant) throw new HttpError(404, t('Ce compte Kosmy Board n’est pas dans la liste.'));
     ecrire(r);
     return publics(base);
   }
@@ -322,7 +323,7 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
     try {
       res = await fetchImpl(url, { ...options, headers: { Accept: 'application/json', ...(options.headers || {}) }, signal: AbortSignal.timeout(DELAI_RESEAU) });
     } catch {
-      throw new OidcErreur('reseau', 'Kosmy Board est injoignable depuis le serveur de Calendy.');
+      throw new OidcErreur('reseau', t('Kosmy Board est injoignable depuis le serveur de Calendy.'));
     }
     let json = null;
     try { json = await res.json(); } catch { /* corps vide ou illisible */ }
@@ -333,26 +334,26 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
     let d = decouvertes.get(emetteur);
     if (!d || maintenant() - d.at > DUREE_DECOUVERTE) {
       const r = await lireJson(`${emetteur}/.well-known/openid-configuration`);
-      if (!r.ok || !r.json) throw new OidcErreur('decouverte', `Découverte OpenID Connect impossible (code ${r.status}).`);
+      if (!r.ok || !r.json) throw new OidcErreur('decouverte', t('Découverte OpenID Connect impossible (code {code}).', { code: r.status }));
       const doc = r.json;
-      if (doc.issuer !== emetteur) throw new OidcErreur('decouverte', 'L’émetteur annoncé par Kosmy Board ne correspond pas à celui réglé.');
+      if (doc.issuer !== emetteur) throw new OidcErreur('decouverte', t('L’émetteur annoncé par Kosmy Board ne correspond pas à celui réglé.'));
       for (const k of ['authorization_endpoint', 'token_endpoint', 'jwks_uri']) {
-        if (typeof doc[k] !== 'string') throw new OidcErreur('decouverte', `Découverte OpenID Connect incomplète (${k}).`);
+        if (typeof doc[k] !== 'string') throw new OidcErreur('decouverte', t('Découverte OpenID Connect incomplète ({champ}).', { champ: k }));
       }
       d = { doc, cles: null, at: maintenant() };
       decouvertes.set(emetteur, d);
     }
     if (!d.cles || rafraichirCles) {
       const r = await lireJson(d.doc.jwks_uri);
-      if (!r.ok || !r.json || !Array.isArray(r.json.keys)) throw new OidcErreur('decouverte', 'Clés de signature de Kosmy Board introuvables.');
+      if (!r.ok || !r.json || !Array.isArray(r.json.keys)) throw new OidcErreur('decouverte', t('Clés de signature de Kosmy Board introuvables.'));
       d.cles = r.json.keys;
     }
     return d;
   }
 
   function purgerFlux() {
-    const t = maintenant();
-    for (const [k, v] of flux) if (v.exp < t) flux.delete(k);
+    const instant = maintenant();
+    for (const [k, v] of flux) if (v.exp < instant) flux.delete(k);
     while (flux.size >= FLUX_MAX) flux.delete(flux.keys().next().value);
   }
 
@@ -363,8 +364,8 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
    */
   async function demarrer({ base, iss, cible, mode = 'connexion' }) {
     const r = lire();
-    if (!actif(r)) throw new OidcErreur('inactif', 'La connexion avec Kosmy Board n’est pas réglée dans Calendy.');
-    if (iss && iss !== r.emetteur) throw new OidcErreur('emetteur', 'Cette demande vient d’un autre Kosmy Board que celui réglé dans Calendy.');
+    if (!actif(r)) throw new OidcErreur('inactif', t('La connexion avec Kosmy Board n’est pas réglée dans Calendy.'));
+    if (iss && iss !== r.emetteur) throw new OidcErreur('emetteur', t('Cette demande vient d’un autre Kosmy Board que celui réglé dans Calendy.'));
     const { doc } = await decouvrir(r.emetteur);
     purgerFlux();
     const state = aleatoire(16);
@@ -399,17 +400,17 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
     if (f) flux.delete(state); // à usage unique, même en cas d'échec
     const navigateur = lireCookies(req)[COOKIE_FLUX] || '';
     if (!f || f.exp < maintenant() || !navigateur || !egal(navigateur, f.navigateur)) {
-      throw new OidcErreur('state', 'Connexion expirée ou inconnue. Recommence depuis Calendy ou depuis Kosmy Board.');
+      throw new OidcErreur('state', t('Connexion expirée ou inconnue. Recommence depuis Calendy ou depuis Kosmy Board.'));
     }
     if (query.error) {
-      if (query.error === 'access_denied') throw new OidcErreur('refuse', 'Kosmy Board a refusé l’accès : cet espace Calendy n’est pas dans ton Board.');
-      throw new OidcErreur('refuse', `Kosmy Board a refusé la connexion : ${String(query.error_description || query.error).slice(0, 200)}`);
+      if (query.error === 'access_denied') throw new OidcErreur('refuse', t('Kosmy Board a refusé l’accès : cet espace Calendy n’est pas dans ton Board.'));
+      throw new OidcErreur('refuse', t('Kosmy Board a refusé la connexion : {detail}', { detail: String(query.error_description || query.error).slice(0, 200) }));
     }
     const r = lire();
-    if (!actif(r) || r.emetteur !== f.emetteur) throw new OidcErreur('inactif', 'La connexion avec Kosmy Board a changé pendant la connexion. Recommence.');
+    if (!actif(r) || r.emetteur !== f.emetteur) throw new OidcErreur('inactif', t('La connexion avec Kosmy Board a changé pendant la connexion. Recommence.'));
     // RFC 9207 : la réponse doit venir de l'émetteur attendu (le Board envoie toujours iss).
-    if (query.iss !== undefined && query.iss !== r.emetteur) throw new OidcErreur('emetteur', 'Réponse d’un autre émetteur que celui réglé.');
-    if (!query.code) throw new OidcErreur('code', 'Réponse de Kosmy Board sans code d’autorisation.');
+    if (query.iss !== undefined && query.iss !== r.emetteur) throw new OidcErreur('emetteur', t('Réponse d’un autre émetteur que celui réglé.'));
+    if (!query.code) throw new OidcErreur('code', t('Réponse de Kosmy Board sans code d’autorisation.'));
 
     let d = await decouvrir(r.emetteur);
     const echange = await lireJson(d.doc.token_endpoint, {
@@ -419,8 +420,8 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
     });
     if (!echange.ok || !echange.json || typeof echange.json.id_token !== 'string') {
       const e = echange.json || {};
-      const detail = e.error === 'invalid_client' ? ' Vérifie l’identifiant et le secret client.' : '';
-      throw new OidcErreur('echange', `Kosmy Board a refusé l’échange du code (${e.error || echange.status}).${detail}`);
+      const detail = e.error === 'invalid_client' ? t(' Vérifie l’identifiant et le secret client.') : '';
+      throw new OidcErreur('echange', `${t('Kosmy Board a refusé l’échange du code ({code}).', { code: e.error || echange.status })}${detail}`);
     }
     const options = { emetteur: r.emetteur, clientId: r.clientId, nonce: f.nonce, maintenant: maintenant() };
     let claims;
@@ -447,21 +448,21 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
         compte = a.compte;
         nouveau = a.status === 'created';
       } catch (err) {
-        if (err instanceof AccesErreur) throw new OidcErreur('acces', messageAcces(err));
+        if (err instanceof AccesErreur) throw new OidcErreur('acces', messageAcces(err, langueCourante()));
         throw err;
       }
     } else if (!compte) {
       if (f.mode !== 'relier' && !r.admissionAuto) {
-        throw new OidcErreur('non_relie', 'Ce compte Kosmy Board n’est relié à aucun accès Calendy.');
+        throw new OidcErreur('non_relie', t('Ce compte Kosmy Board n’est relié à aucun accès Calendy.'));
       }
-      if (r.comptes.length >= COMPTES_MAX) throw new OidcErreur('plein', 'La liste d’accès de Calendy est pleine.');
+      if (r.comptes.length >= COMPTES_MAX) throw new OidcErreur('plein', t('La liste d’accès de Calendy est pleine.'));
       compte = { sub: claims.sub, relieLe: date, par: f.mode === 'relier' ? 'jeton' : 'admission-auto' };
       r.comptes.push(compte);
       nouveau = true;
     }
     // Un compte désactivé depuis le Board n'entre plus, ni par la connexion unique, ni en le reliant à nouveau.
     if (compte.desactive) {
-      throw new OidcErreur('desactive', 'Ce compte Kosmy Board a été désactivé dans Calendy. Demande à un administrateur de te redonner l’accès depuis Kosmy Board.');
+      throw new OidcErreur('desactive', t('Ce compte Kosmy Board a été désactivé dans Calendy. Demande à un administrateur de te redonner l’accès depuis Kosmy Board.'));
     }
     // Le nom et l'e-mail ne servent qu'à l'affichage : seul `sub` identifie le compte.
     compte.nom = nom;
@@ -522,9 +523,9 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
    */
   async function authentifierAdmin({ autorisation, methode, chemin }) {
     const r = lire();
-    if (!actif(r)) throw new OidcErreur('inactif', 'La connexion avec Kosmy Board n’est pas réglée dans Calendy.');
+    if (!actif(r)) throw new OidcErreur('inactif', t('La connexion avec Kosmy Board n’est pas réglée dans Calendy.'));
     const m = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(String(autorisation || ''));
-    if (!m) throw new OidcErreur('jeton', 'Jeton du Board absent.');
+    if (!m) throw new OidcErreur('jeton', t('Jeton du Board absent.'));
     let d = await decouvrir(r.emetteur);
     const options = { emetteur: r.emetteur, clientId: r.clientId, methode, chemin, maintenant: maintenant() };
     let claims;
@@ -537,14 +538,14 @@ function creerKosmyBoard({ dataDir, HttpError, jetonDefini, fetchImpl = (...a) =
       d = await decouvrir(r.emetteur, { rafraichirCles: true });
       claims = verifierJetonAdmin(m[1], { ...options, cles: d.cles });
     }
-    const t = maintenant();
-    for (const [jti, fin] of jtiVus) if (fin < t) jtiVus.delete(jti);
-    if (jtiVus.has(claims.jti)) throw new OidcErreur('jeton', 'Jeton déjà utilisé.');
+    const instant = maintenant();
+    for (const [jti, fin] of jtiVus) if (fin < instant) jtiVus.delete(jti);
+    if (jtiVus.has(claims.jti)) throw new OidcErreur('jeton', t('Jeton déjà utilisé.'));
     jtiVus.set(claims.jti, claims.exp * 1000 + ADMIN_TOLERANCE * 1000);
 
     // Le Board dit qui est la personne ; les droits, c'est Calendy qui les donne.
     const compte = r.comptes.find((c) => c.sub === claims.sub);
-    if (!compte) throw new OidcErreur('non_relie', 'Ce compte Kosmy Board n’est relié à aucun accès Calendy.');
+    if (!compte) throw new OidcErreur('non_relie', t('Ce compte Kosmy Board n’est relié à aucun accès Calendy.'));
     return { claims, compte: comptepublic(compte), admin: roleDe(compte) === ROLE_ADMIN && !compte.desactive, actif: !compte.desactive };
   }
 

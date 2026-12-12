@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { t } = require('./i18n.js');
 
 const PREFIXE = 'calendy_mk_';
 const CLES_MAX = 10;
@@ -69,10 +70,10 @@ function creerEnvoisMocky({ dataDir, HttpError, envoyer, lireCorps, posts }) {
 
   function creer(body) {
     const nom = typeof (body && body.nom) === 'string' ? body.nom.replace(/\s+/g, ' ').trim() : '';
-    if (!nom) throw new HttpError(400, 'Donne un nom à ce Mocky, pour le reconnaître.');
-    if (nom.length > NOM_MAX) throw new HttpError(400, `Le nom dépasse ${NOM_MAX} caractères.`);
+    if (!nom) throw new HttpError(400, t('Donne un nom à ce Mocky, pour le reconnaître.'));
+    if (nom.length > NOM_MAX) throw new HttpError(400, t('Le nom dépasse {n} caractères.', { n: NOM_MAX }));
     const liste = charger();
-    if (liste.length >= CLES_MAX) throw new HttpError(400, `Maximum ${CLES_MAX} clés : retire celles qui ne servent plus.`);
+    if (liste.length >= CLES_MAX) throw new HttpError(400, t('Maximum {n} clés : retire celles qui ne servent plus.', { n: CLES_MAX }));
     const cle = PREFIXE + crypto.randomBytes(32).toString('base64url');
     const entree = { id: `mk-${crypto.randomBytes(4).toString('hex')}`, nom, empreinte: empreinte(cle), creeLe: new Date().toISOString(), envois: 0 };
     enregistrer([...liste, entree]);
@@ -81,7 +82,7 @@ function creerEnvoisMocky({ dataDir, HttpError, envoyer, lireCorps, posts }) {
 
   function retirer(id) {
     const liste = charger();
-    if (!liste.some((c) => c.id === id)) throw new HttpError(404, 'Clé introuvable.');
+    if (!liste.some((c) => c.id === id)) throw new HttpError(404, t('Clé introuvable.'));
     enregistrer(liste.filter((c) => c.id !== id));
     return publics();
   }
@@ -106,14 +107,14 @@ function creerEnvoisMocky({ dataDir, HttpError, envoyer, lireCorps, posts }) {
 
   function deMocky(id) {
     const post = posts.lire(id);
-    if (!post || !post.envoiMocky) throw new HttpError(404, 'Post introuvable.');
+    if (!post || !post.envoiMocky) throw new HttpError(404, t('Post introuvable.'));
     return post;
   }
 
   async function corpsJson(req) {
-    if (!/^application\/json/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'Content-Type application/json requis.');
+    if (!/^application\/json/i.test(req.headers['content-type'] || '')) throw new HttpError(415, t('Content-Type application/json requis.'));
     const body = await lireCorps(req);
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Corps JSON attendu.');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, t('Corps JSON attendu.'));
     return body;
   }
 
@@ -143,7 +144,7 @@ function creerEnvoisMocky({ dataDir, HttpError, envoyer, lireCorps, posts }) {
       noterEnvoi(cle.id);
       return envoyer(res, 200, vue(post));
     }
-    throw new HttpError(403, 'Cette clé sert seulement à envoyer des posts depuis Mocky.');
+    throw new HttpError(403, t('Cette clé sert seulement à envoyer des posts depuis Mocky.'));
   }
 
   /** Les réglages (/api/mocky/envois) : renvoie true si la requête a été traitée. */
@@ -151,11 +152,11 @@ function creerEnvoisMocky({ dataDir, HttpError, envoyer, lireCorps, posts }) {
     const m = pathname.match(/^\/api\/mocky\/envois(?:\/([\w-]+))?$/);
     if (!m) return false;
     // Une clé survit au compte qui l'a créée : seul le jeton d'accès (ou un Calendy sans jeton) peut en faire.
-    if (acces.type === 'kosmy') throw new HttpError(403, 'Réservé à une connexion avec le jeton d’accès de Calendy.');
+    if (acces.type === 'kosmy') throw new HttpError(403, t('Réservé à une connexion avec le jeton d’accès de Calendy.'));
     if (!m[1] && req.method === 'GET') envoyer(res, 200, publics());
     else if (!m[1] && req.method === 'POST') envoyer(res, 201, creer(await corpsJson(req)));
     else if (m[1] && req.method === 'DELETE') envoyer(res, 200, retirer(m[1]));
-    else throw new HttpError(404, 'Route inconnue.');
+    else throw new HttpError(404, t('Route inconnue.'));
     return true;
   }
 

@@ -32,8 +32,9 @@ const { creerAgent } = require('./agent.js');
 const { creerMocky } = require('./mocky.js');
 const { creerEnvoisMocky } = require('./envois-mocky.js');
 const { creerKosmyBoard, OidcErreur, LOGIN_PATH, CALLBACK_PATH } = require('./kosmy-board.js');
-const { creerAdminBoard } = require('./kosmy-board-admin.js');
+const { creerAdminBoard, langueDe } = require('./kosmy-board-admin.js');
 const { creerUtilisateursBoard, refusRestrictions } = require('./kosmy-board-users.js');
+const { t, tn, guillemets, calendrier, jourDuMois, langueCourante, avecLangue, langueRequete } = require('./i18n.js');
 const VERSION = require('./package.json').version;
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -68,6 +69,9 @@ const STATUT_LIBELLES = {
   refuse: 'Refusé',
   publie: 'Publié',
 };
+/** Le libellé d'un statut dans la langue de la requête. */
+const libelleStatut = (s) => t(STATUT_LIBELLES[s]);
+const libellesStatuts = () => Object.fromEntries(STATUTS.map((s) => [s, libelleStatut(s)]));
 const PLATEFORMES = ['Instagram', 'Facebook', 'LinkedIn'];
 
 /**
@@ -107,26 +111,26 @@ function isValidDate(s) {
 
 function str(value, label, { max = 2000, required = false } = {}) {
   if (value === undefined || value === null) value = '';
-  if (typeof value !== 'string') throw new HttpError(400, `Le champ « ${label} » doit être un texte.`);
+  if (typeof value !== 'string') throw new HttpError(400, t('Le champ {champ} doit être un texte.', { champ: guillemets(label) }));
   const v = value.replace(/\r\n?/g, '\n').trim();
-  if (required && !v) throw new HttpError(400, `Le champ « ${label} » est obligatoire.`);
-  if (v.length > max) throw new HttpError(400, `Le champ « ${label} » dépasse ${max} caractères.`);
+  if (required && !v) throw new HttpError(400, t('Le champ {champ} est obligatoire.', { champ: guillemets(label) }));
+  if (v.length > max) throw new HttpError(400, t('Le champ {champ} dépasse {max} caractères.', { champ: guillemets(label), max }));
   return v;
 }
 
 function date(value, label, { required = false } = {}) {
   if (value === undefined || value === null || value === '') {
-    if (required) throw new HttpError(400, `Le champ « ${label} » est obligatoire (format AAAA-MM-JJ).`);
+    if (required) throw new HttpError(400, t('Le champ {champ} est obligatoire (format AAAA-MM-JJ).', { champ: guillemets(label) }));
     return '';
   }
-  if (!isValidDate(value)) throw new HttpError(400, `« ${label} » doit être une date valide au format AAAA-MM-JJ.`);
+  if (!isValidDate(value)) throw new HttpError(400, t('{champ} doit être une date valide au format AAAA-MM-JJ.', { champ: guillemets(label) }));
   return value;
 }
 
 function heure(value) {
   if (value === undefined || value === null || value === '') return '';
   if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
-    throw new HttpError(400, '« heure » doit être au format HH:MM (ex. 11:30).');
+    throw new HttpError(400, t('« heure » doit être au format HH:MM (ex. 11:30).'));
   }
   return value;
 }
@@ -136,42 +140,42 @@ function lienCanva(value) {
   const s = str(value, 'lienCanva', { max: 500 }).trim();
   if (!s) return '';
   let u;
-  try { u = new URL(s); } catch { throw new HttpError(400, 'lienCanva : colle l’adresse complète du lien Canva (https://…).'); }
-  if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, 'lienCanva : le lien doit commencer par https://.');
+  try { u = new URL(s); } catch { throw new HttpError(400, t('lienCanva : colle l’adresse complète du lien Canva (https://…).')); }
+  if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, t('lienCanva : le lien doit commencer par https://.'));
   return u.href;
 }
 
 function hashtags(value) {
   if (value === undefined || value === null || value === '') return '';
   const raw = Array.isArray(value) ? value.join(' ') : value;
-  if (typeof raw !== 'string') throw new HttpError(400, 'Le champ « hashtags » doit être un texte ou une liste.');
+  if (typeof raw !== 'string') throw new HttpError(400, t('Le champ « hashtags » doit être un texte ou une liste.'));
   const tokens = raw
     .split(/[\s,;]+/)
     .filter(Boolean)
-    .map((t) => (t.startsWith('#') ? t : `#${t}`));
+    .map((x) => (x.startsWith('#') ? x : `#${x}`));
   const out = [...new Set(tokens)].join(' ');
-  if (out.length > 1000) throw new HttpError(400, 'Le champ « hashtags » est trop long.');
+  if (out.length > 1000) throw new HttpError(400, t('Le champ « hashtags » est trop long.'));
   return out;
 }
 
 function plateformes(value) {
   const list = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[+,;]/) : null;
-  if (!list) throw new HttpError(400, 'Le champ « plateformes » doit être une liste (Instagram, Facebook, LinkedIn).');
+  if (!list) throw new HttpError(400, t('Le champ « plateformes » doit être une liste (Instagram, Facebook, LinkedIn).'));
   const out = [];
   for (const item of list) {
     const name = String(item).trim();
     if (!name) continue;
     const canonical = PLATEFORMES.find((p) => p.toLowerCase() === name.toLowerCase());
-    if (!canonical) throw new HttpError(400, `Réseau inconnu : « ${name} ». Valeurs possibles : ${PLATEFORMES.join(', ')}.`);
+    if (!canonical) throw new HttpError(400, t('Réseau inconnu : {nom}. Valeurs possibles : {valeurs}.', { nom: guillemets(name), valeurs: PLATEFORMES.join(', ') }));
     if (!out.includes(canonical)) out.push(canonical);
   }
-  if (!out.length) throw new HttpError(400, 'Choisis au moins un réseau.');
+  if (!out.length) throw new HttpError(400, t('Choisis au moins un réseau.'));
   return PLATEFORMES.filter((p) => out.includes(p));
 }
 
 function statut(value) {
   if (!STATUTS.includes(value)) {
-    throw new HttpError(400, `Statut invalide : « ${value} ». Valeurs possibles : ${STATUTS.join(', ')}.`);
+    throw new HttpError(400, t('Statut invalide : {valeur}. Valeurs possibles : {valeurs}.', { valeur: guillemets(value), valeurs: STATUTS.join(', ') }));
   }
   return value;
 }
@@ -255,6 +259,8 @@ function supprimerFichierPhoto(photo) {
 }
 
 function lireCorpsBrut(req, max) {
+  // Préparé avant : les événements du flux ne s'exécutent pas dans la langue de la requête.
+  const tropLourde = t('Photo trop lourde (maximum {n} Mo).', { n: Math.round(max / 1048576) });
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -266,7 +272,7 @@ function lireCorpsBrut(req, max) {
       else chunks.push(c);
     });
     req.on('end', () => {
-      if (tropLourd) reject(new HttpError(413, `Photo trop lourde (maximum ${Math.round(max / 1048576)} Mo).`));
+      if (tropLourd) reject(new HttpError(413, tropLourde));
       else resolve(Buffer.concat(chunks));
     });
     req.on('error', reject);
@@ -280,20 +286,20 @@ function lireCorpsBrut(req, max) {
 async function enregistrerPhoto(req, id, slot, { remplacer = false, meta } = {}) {
   const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   if (type !== 'image/jpeg' && type !== 'image/png') {
-    throw new HttpError(415, 'Content-Type image/jpeg ou image/png requis.');
+    throw new HttpError(415, t('Content-Type image/jpeg ou image/png requis.'));
   }
-  if (!db.posts.some((p) => p.id === id)) throw new HttpError(404, 'Post introuvable.');
+  if (!db.posts.some((p) => p.id === id)) throw new HttpError(404, t('Post introuvable.'));
   const buf = await lireCorpsBrut(req, PHOTO_MAX);
   const info = lireImage(buf);
   if (!info || info.type !== type || !info.largeur || !info.hauteur || info.largeur > 20000 || info.hauteur > 20000) {
-    throw new HttpError(400, 'Le fichier n’est pas une image JPEG ou PNG valide.');
+    throw new HttpError(400, t('Le fichier n’est pas une image JPEG ou PNG valide.'));
   }
   return avecHistorique(() => {
     const post = db.posts.find((p) => p.id === id);
-    if (!post) throw new HttpError(404, 'Post introuvable.');
+    if (!post) throw new HttpError(404, t('Post introuvable.'));
     post.photos = normaliserPhotos(post.photos);
     if (!remplacer && post.photos[slot].length >= PHOTOS_PAR_VISUEL) {
-      throw new HttpError(400, `Maximum ${PHOTOS_PAR_VISUEL} images par visuel : retire-en une avant d’en ajouter une autre.`);
+      throw new HttpError(400, t('Maximum {n} images par visuel : retire-en une avant d’en ajouter une autre.', { n: PHOTOS_PAR_VISUEL }));
     }
     fs.mkdirSync(IMAGES_DIR, { recursive: true });
     const fichier = nomFichierUnique(id, slot, info.ext);
@@ -361,7 +367,7 @@ function nomStructure() {
 }
 
 function modifierReglages(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Corps JSON attendu.');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, t('Corps JSON attendu.'));
   const structure = str(body.structure, 'structure', { max: 80 }).replace(/\s+/g, ' ');
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = `${REGLAGES_FILE}.tmp`;
@@ -435,32 +441,52 @@ function differences(avant, liste) {
   return out;
 }
 
+/**
+ * Le libellé d'une action de l'historique, dans la langue de la requête. Il est enregistré (en français) avec l'entrée,
+ * et recalculé à la lecture pour une autre langue : l'entrée garde les posts et les événements d'avant et d'après.
+ */
 function decrireChangement(posts, evenements) {
-  const titre = (c) => `« ${(c.apres || c.avant).titre} »`;
-  const nom = (c) => `« ${(c.apres || c.avant).nom} »`;
+  const titre = (c) => guillemets((c.apres || c.avant).titre);
+  const nom = (c) => guillemets((c.apres || c.avant).nom);
   if (evenements.length === 1) {
     const c = evenements[0];
-    return `${!c.avant ? 'Création' : !c.apres ? 'Suppression' : 'Modification'} de l’événement ${nom(c)}`;
+    const v = { nom: nom(c) };
+    return !c.avant ? t('Création de l’événement {nom}', v) : !c.apres ? t('Suppression de l’événement {nom}', v) : t('Modification de l’événement {nom}', v);
   }
-  if (evenements.length) return `${evenements.length} événements modifiés`;
+  if (evenements.length) return t('{n} événements modifiés', { n: evenements.length });
   const crees = posts.filter((c) => !c.avant);
   const supprimes = posts.filter((c) => !c.apres);
-  if (posts.length === 2 && supprimes.length === 1 && !crees.length) return `Fusion de ${titre(posts.find((c) => c.apres))}`;
-  if (crees.length === posts.length && posts.length > 1) return `Clonage (${posts.length} copies)`;
-  if (posts.length > 1 && posts.every((c) => c.avant && c.apres && !c.avant.archive && c.apres.archive)) return `Archivage de ${posts.length} posts`;
-  if (posts.length > 1 && posts.every((c) => c.avant && c.apres && c.avant.archive && !c.apres.archive)) return `Retour de ${posts.length} posts au calendrier`;
-  if (posts.length > 1) return `${posts.length} posts modifiés`;
+  const n = posts.length;
+  if (posts.length === 2 && supprimes.length === 1 && !crees.length) return t('Fusion de {titre}', { titre: titre(posts.find((c) => c.apres)) });
+  if (crees.length === posts.length && posts.length > 1) return t('Clonage ({n} copies)', { n });
+  if (posts.length > 1 && posts.every((c) => c.avant && c.apres && !c.avant.archive && c.apres.archive)) return t('Archivage de {n} posts', { n });
+  if (posts.length > 1 && posts.every((c) => c.avant && c.apres && c.avant.archive && !c.apres.archive)) return t('Retour de {n} posts au calendrier', { n });
+  if (posts.length > 1) return t('{n} posts modifiés', { n });
   const c = posts[0];
-  if (!c.avant) return `Création de ${titre(c)}`;
-  if (!c.apres) return `Suppression de ${titre(c)}`;
-  if (!c.avant.archive && c.apres.archive) return `Archivage de ${titre(c)}`;
-  if (c.avant.archive && !c.apres.archive) return `Retour de ${titre(c)} au calendrier`;
-  if (c.avant.archive && c.apres.archive && c.avant.archive.theme !== c.apres.archive.theme) return `Thème d’archive de ${titre(c)} : ${c.apres.archive.theme}`;
-  if (c.avant.datePublication !== c.apres.datePublication) return `Déplacement de ${titre(c)}`;
-  if (c.avant.statut !== c.apres.statut) return `Statut de ${titre(c)} : ${STATUT_LIBELLES[c.apres.statut]}`;
-  if (JSON.stringify(c.avant.mocky) !== JSON.stringify(c.apres.mocky)) return `Visuel Mocky de ${titre(c)}`;
-  if (JSON.stringify(c.avant.photos) !== JSON.stringify(c.apres.photos)) return `Images de ${titre(c)}`;
-  return `Modification de ${titre(c)}`;
+  const v = { titre: titre(c) };
+  if (!c.avant) return t('Création de {titre}', v);
+  if (!c.apres) return t('Suppression de {titre}', v);
+  if (!c.avant.archive && c.apres.archive) return t('Archivage de {titre}', v);
+  if (c.avant.archive && !c.apres.archive) return t('Retour de {titre} au calendrier', v);
+  if (c.avant.archive && c.apres.archive && c.avant.archive.theme !== c.apres.archive.theme) return t('Thème d’archive de {titre} : {theme}', { ...v, theme: c.apres.archive.theme });
+  if (c.avant.datePublication !== c.apres.datePublication) return t('Déplacement de {titre}', v);
+  if (c.avant.statut !== c.apres.statut) return t('Statut de {titre} : {statut}', { ...v, statut: libelleStatut(c.apres.statut) });
+  if (JSON.stringify(c.avant.mocky) !== JSON.stringify(c.apres.mocky)) return t('Visuel Mocky de {titre}', v);
+  if (JSON.stringify(c.avant.photos) !== JSON.stringify(c.apres.photos)) return t('Images de {titre}', v);
+  return t('Modification de {titre}', v);
+}
+
+/**
+ * Le libellé d'une entrée pour la personne qui lit : en français, celui enregistré (identique à ce qu'il a toujours
+ * été) ; dans une autre langue, recalculé d'après ses différences, ou celui enregistré si l'entrée ne le permet pas.
+ */
+function libelleEntree(e) {
+  if (langueCourante() === 'fr') return e.libelle;
+  try {
+    return decrireChangement(Array.isArray(e.posts) ? e.posts : [], Array.isArray(e.evenements) ? e.evenements : []);
+  } catch {
+    return e.libelle;
+  }
 }
 
 /** Exécute une modification (fonction synchrone) et, si quelque chose a changé, l'ajoute à l'historique. */
@@ -470,7 +496,9 @@ function avecHistorique(fn, { source = 'manuel', groupe = null } = {}) {
   const posts = differences(avant.posts, db.posts);
   const evenements = differences(avant.evenements, db.evenements);
   if (posts.length || evenements.length) {
-    historique.annuler.push({ libelle: decrireChangement(posts, evenements), source, groupe, date: new Date().toISOString(), posts, evenements });
+    // Le libellé enregistré reste en français, quelle que soit la langue de la personne : libelleEntree le traduit à la lecture.
+    const libelle = avecLangue('fr', () => decrireChangement(posts, evenements));
+    historique.annuler.push({ libelle, source, groupe, date: new Date().toISOString(), posts, evenements });
     const oubliees = historique.retablir.splice(0);
     while (historique.annuler.length > HISTORIQUE_MAX) oubliees.push(historique.annuler.shift());
     oublierEntrees(oubliees);
@@ -484,8 +512,11 @@ function etatHistorique() {
     if (!pile.length) return null;
     const e = pile[pile.length - 1];
     const n = e.groupe ? pile.filter((x) => x.groupe === e.groupe).length : 1;
-    const lot = e.source === 'envoi-mocky' ? `Envoi de Mocky (« ${((e.posts[0].apres || e.posts[0].avant) || {}).titre} »)` : `${n} modifications de l’agent`;
-    return { libelle: n > 1 ? lot : e.libelle, source: e.source };
+    if (n <= 1) return { libelle: libelleEntree(e), source: e.source };
+    const lot = e.source === 'envoi-mocky'
+      ? t('Envoi de Mocky ({titre})', { titre: guillemets(((e.posts[0].apres || e.posts[0].avant) || {}).titre) })
+      : t('{n} modifications de l’agent', { n });
+    return { libelle: lot, source: e.source };
   };
   return { annuler: resume(historique.annuler), retablir: resume(historique.retablir) };
 }
@@ -493,7 +524,7 @@ function etatHistorique() {
 /** Annule ou rétablit la dernière action. Les modifications d'un même échange avec l'agent forment une seule action. */
 function parcourirHistorique(depuis, vers, cote, verbe) {
   const pile = historique[depuis];
-  if (!pile.length) throw new HttpError(409, `Rien à ${verbe}.`);
+  if (!pile.length) throw new HttpError(409, verbe === 'annuler' ? t('Rien à annuler.') : t('Rien à rétablir.'));
   const resume = etatHistorique()[depuis];
   const lot = [pile.pop()];
   while (lot[0].groupe && pile.length && pile[pile.length - 1].groupe === lot[0].groupe) lot.push(pile.pop());
@@ -531,13 +562,13 @@ const byDate = (a, b) =>
 /* ------------------------------------------------------------------ */
 
 function cleanEvent(input, current = null) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Corps JSON attendu.');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, t('Corps JSON attendu.'));
   const out = current ? { ...current } : { explication: '', lienElisa30: '' };
   if (!current || has(input, 'nom')) out.nom = str(input.nom, 'nom', { required: true, max: 200 });
   if (!current || has(input, 'dateDebut')) out.dateDebut = date(input.dateDebut, 'dateDebut', { required: true });
   if (has(input, 'dateFin') || !current) out.dateFin = date(input.dateFin, 'dateFin') || out.dateDebut;
   if (!out.dateFin) out.dateFin = out.dateDebut;
-  if (out.dateFin < out.dateDebut) throw new HttpError(400, 'La date de fin est avant la date de début.');
+  if (out.dateFin < out.dateDebut) throw new HttpError(400, t('La date de fin est avant la date de début.'));
   if (has(input, 'explication')) out.explication = str(input.explication, 'explication', { max: 3000 });
   if (has(input, 'lienElisa30')) out.lienElisa30 = str(input.lienElisa30, 'lienElisa30', { max: 2000 });
   return out;
@@ -567,7 +598,7 @@ function echeanceAtteinte(post, now = new Date()) {
 }
 
 const messageEcheancePassee = (titres) =>
-  `Planification impossible : la date et l’heure de ${titres.map((t) => `« ${t} »`).join(', ')} sont déjà passées. Choisis une date à venir, ou le statut « Publié ».`;
+  t('Planification impossible : la date et l’heure de {titres} sont déjà passées. Choisis une date à venir, ou le statut « Publié ».', { titres: titres.map(guillemets).join(', ') });
 
 /** Passe en « Publié » les posts « Planifié » arrivés à échéance. Renvoie le nombre de posts basculés. */
 function publierPostsEchus(now = new Date()) {
@@ -590,7 +621,7 @@ function publierPostsEchus(now = new Date()) {
 /* ------------------------------------------------------------------ */
 
 function cleanPost(input, current = null) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Corps JSON attendu.');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, t('Corps JSON attendu.'));
   const out = current
     ? { ...current }
     : {
@@ -621,7 +652,7 @@ function cleanPost(input, current = null) {
   if (has(input, 'statut')) out.statut = statut(input.statut);
   if (has(input, 'eventId')) {
     const id = input.eventId || null;
-    if (id && !db.evenements.some((e) => e.id === id)) throw new HttpError(400, `Événement introuvable : ${id}`);
+    if (id && !db.evenements.some((e) => e.id === id)) throw new HttpError(400, t('Événement introuvable : {id}', { id }));
     out.eventId = id;
   }
   // Un post archivé n'est plus au calendrier : il ne peut pas être publié tout seul.
@@ -638,11 +669,11 @@ function cleanPost(input, current = null) {
 function filterPosts(query) {
   let list = db.posts;
   const archive = query.archive === undefined || query.archive === '' ? 'non' : String(query.archive);
-  if (!['non', 'oui', 'tous'].includes(archive)) throw new HttpError(400, 'archive : valeurs possibles non, oui, tous.');
+  if (!['non', 'oui', 'tous'].includes(archive)) throw new HttpError(400, t('archive : valeurs possibles non, oui, tous.'));
   if (archive !== 'tous') list = list.filter((p) => Boolean(p.archive) === (archive === 'oui'));
   if (query.theme) {
-    const t = cleTheme(query.theme);
-    list = list.filter((p) => p.archive && cleTheme(p.archive.theme) === t);
+    const cle = cleTheme(query.theme);
+    list = list.filter((p) => p.archive && cleTheme(p.archive.theme) === cle);
   }
   if (query.statut) {
     const wanted = query.statut.split(',').map((s) => s.trim()).filter(Boolean);
@@ -673,7 +704,7 @@ function filterPosts(query) {
 const THEME_MAX = 100;
 const cleTheme = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 const messageArchivePlanifie = (titres) =>
-  `${titres.map((t) => `« ${t} »`).join(', ')} ${titres.length > 1 ? 'sont archivés' : 'est archivé'} : ressors-le des archives avec une date avant de le planifier.`;
+  tn(titres.length, '{titres} est archivé : ressors-le des archives avec une date avant de le planifier.', '{titres} sont archivés : ressors-le des archives avec une date avant de le planifier.', { titres: titres.map(guillemets).join(', ') });
 
 /** Le thème proposé quand on n'en donne pas : l'atelier ou thème du post, sinon son événement. */
 function themeParDefaut(post) {
@@ -690,10 +721,10 @@ function themeExistant(theme) {
 }
 
 function postsDemandes(body) {
-  if (!body || !Array.isArray(body.ids) || !body.ids.length) throw new HttpError(400, 'Champ « ids » (liste des posts) attendu.');
+  if (!body || !Array.isArray(body.ids) || !body.ids.length) throw new HttpError(400, t('Champ « ids » (liste des posts) attendu.'));
   const ids = [...new Set(body.ids)];
   const inconnus = ids.filter((id) => !db.posts.some((p) => p.id === id));
-  if (inconnus.length) throw new HttpError(404, `Posts introuvables : ${inconnus.join(', ')}`);
+  if (inconnus.length) throw new HttpError(404, t('Posts introuvables : {ids}', { ids: inconnus.join(', ') }));
   return ids.map((id) => db.posts.find((p) => p.id === id));
 }
 
@@ -722,7 +753,7 @@ function archiverPosts(body) {
 function desarchiverPosts(body) {
   const posts = postsDemandes(body);
   const nonArchives = posts.filter((p) => !p.archive);
-  if (nonArchives.length) throw new HttpError(400, `Pas dans les archives : ${nonArchives.map((p) => `« ${p.titre} »`).join(', ')}.`);
+  if (nonArchives.length) throw new HttpError(400, t('Pas dans les archives : {titres}.', { titres: nonArchives.map((p) => guillemets(p.titre)).join(', ') }));
   const nouvelleDate = date(body.datePublication, 'datePublication');
   const nouvelleHeure = has(body, 'heure') ? heure(body.heure) : null;
   for (const p of posts) {
@@ -783,12 +814,12 @@ function retirerSourceMocky(photos) {
 /** Une copie du post par date demandée. Les copies repartent en « idée à valider » : c'est l'utilisateur qui décide. */
 function clonerPost(id, body) {
   const source = db.posts.find((p) => p.id === id);
-  if (!source) throw new HttpError(404, 'Post introuvable.');
+  if (!source) throw new HttpError(404, t('Post introuvable.'));
   if (!body || !Array.isArray(body.dates) || !body.dates.length) {
-    throw new HttpError(400, 'Champ « dates » attendu : une liste de dates au format AAAA-MM-JJ.');
+    throw new HttpError(400, t('Champ « dates » attendu : une liste de dates au format AAAA-MM-JJ.'));
   }
   const dates = [...new Set(body.dates.map((d) => date(d, 'dates', { required: true })))].sort();
-  if (dates.length > CLONE_MAX_DATES) throw new HttpError(400, `Maximum ${CLONE_MAX_DATES} dates à la fois.`);
+  if (dates.length > CLONE_MAX_DATES) throw new HttpError(400, t('Maximum {n} dates à la fois.', { n: CLONE_MAX_DATES }));
   const clones = [];
   const fichiers = [];
   try {
@@ -824,32 +855,37 @@ const estVide = (v) => v === undefined || v === null || v === '';
  */
 function fusionnerPosts(body) {
   if (!body || !Array.isArray(body.ids) || body.ids.length !== 2 || body.ids[0] === body.ids[1]) {
-    throw new HttpError(400, 'Champ « ids » : indique exactement deux posts différents.');
+    throw new HttpError(400, t('Champ « ids » : indique exactement deux posts différents.'));
   }
   const [a, b] = body.ids.map((id) => {
     const p = db.posts.find((x) => x.id === id);
-    if (!p) throw new HttpError(404, `Post introuvable : ${id}`);
+    if (!p) throw new HttpError(404, t('Post introuvable : {id}', { id }));
     return p;
   });
   const archives = [a, b].filter((p) => p.archive);
-  if (archives.length) throw new HttpError(400, `Fusion impossible : ${archives.map((p) => `« ${p.titre} »`).join(' et ')} ${archives.length > 1 ? 'sont' : 'est'} dans les archives. Ressors-le d’abord.`);
+  if (archives.length) {
+    const titres = archives.map((p) => guillemets(p.titre)).join(t(' et '));
+    throw new HttpError(400, tn(archives.length, 'Fusion impossible : {titres} est dans les archives. Ressors-le d’abord.', 'Fusion impossible : {titres} sont dans les archives. Ressors-le d’abord.', { titres }));
+  }
   const garderId = body.garder === undefined || body.garder === null ? a.id : body.garder;
-  if (garderId !== a.id && garderId !== b.id) throw new HttpError(400, 'Champ « garder » : indique l’identifiant de l’un des deux posts.');
+  if (garderId !== a.id && garderId !== b.id) throw new HttpError(400, t('Champ « garder » : indique l’identifiant de l’un des deux posts.'));
   const base = garderId === a.id ? a : b;
   const autre = base === a ? b : a;
 
   const commun = base.plateformes.filter((n) => autre.plateformes.includes(n));
   if (commun.length) {
-    throw new HttpError(400, `Fusion impossible : les deux posts sont déjà prévus sur ${commun.join(' et ')}. Fusionne des posts qui n’ont aucun réseau en commun (par exemple un Instagram et un Facebook).`);
+    throw new HttpError(400, t('Fusion impossible : les deux posts sont déjà prévus sur {reseaux}. Fusionne des posts qui n’ont aucun réseau en commun (par exemple un Instagram et un Facebook).', { reseaux: commun.join(t(' et ')) }));
   }
 
   const choix = body.choix === undefined || body.choix === null ? {} : body.choix;
-  if (typeof choix !== 'object' || Array.isArray(choix)) throw new HttpError(400, 'Champ « choix » : un objet est attendu.');
+  if (typeof choix !== 'object' || Array.isArray(choix)) throw new HttpError(400, t('Champ « choix » : un objet est attendu.'));
   const permis = [...CHAMPS_FUSION, 'photo'];
   for (const [cle, valeur] of Object.entries(choix)) {
-    if (!permis.includes(cle)) throw new HttpError(400, `Champ de fusion inconnu : « ${cle} ». Valeurs possibles : ${permis.join(', ')}.`);
+    if (!permis.includes(cle)) throw new HttpError(400, t('Champ de fusion inconnu : {cle}. Valeurs possibles : {valeurs}.', { cle: guillemets(cle), valeurs: permis.join(', ') }));
     if (valeur !== a.id && valeur !== b.id && !(cle === 'photo' && valeur === 'aucune')) {
-      throw new HttpError(400, `choix.${cle} : indique l’identifiant de l’un des deux posts${cle === 'photo' ? ' (ou « aucune »)' : ''}.`);
+      throw new HttpError(400, cle === 'photo'
+        ? t('choix.{cle} : indique l’identifiant de l’un des deux posts (ou « aucune »).', { cle })
+        : t('choix.{cle} : indique l’identifiant de l’un des deux posts.', { cle }));
     }
   }
   const parId = (id) => (id === a.id ? a : b);
@@ -892,10 +928,7 @@ function fusionnerPosts(body) {
 /* Export Excel                                                       */
 /* ------------------------------------------------------------------ */
 
-const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-const JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
-
+// Noms des mois et des jours : ceux de la langue de la requête (calendrier() dans i18n.js), français hors requête.
 const parts = (iso) => iso.split('-').map(Number);
 const utc = (iso) => {
   const [y, m, d] = parts(iso);
@@ -903,31 +936,34 @@ const utc = (iso) => {
 };
 
 function jourDe(iso) {
-  return JOURS[utc(iso).getUTCDay()];
+  return calendrier().jours[utc(iso).getUTCDay()];
 }
 
 function jourMois(iso) {
   const [, m, d] = parts(iso);
-  return `${d === 1 ? '1er' : d} ${MOIS[m - 1]}`;
+  return `${jourDuMois(d)} ${calendrier().mois[m - 1]}`;
 }
 
 function dateLongue(iso) {
   return `${jourMois(iso)} ${parts(iso)[0]}`;
 }
 
-/** « 12 octobre 2026 », « du 12 au 18 octobre 2026 », « du 30 octobre au 3 novembre 2026 » */
+/**
+ * « 12 octobre 2026 », « du 12 au 18 octobre 2026 », « du 30 octobre au 3 novembre 2026 » ;
+ * en anglais « 12 October 2026 », « 12 to 18 October 2026 », « 30 October to 3 November 2026 ».
+ */
 function periodeFr(debut, fin) {
   if (!fin || fin === debut) return dateLongue(debut);
   const [y1, m1, d1] = parts(debut);
   const [y2, m2, d2] = parts(fin);
-  const j1 = d1 === 1 ? '1er' : d1;
-  const j2 = d2 === 1 ? '1er' : d2;
-  if (y1 === y2 && m1 === m2) return `du ${j1} au ${j2} ${MOIS[m2 - 1]} ${y2}`;
-  if (y1 === y2) return `du ${j1} ${MOIS[m1 - 1]} au ${j2} ${MOIS[m2 - 1]} ${y2}`;
-  return `du ${j1} ${MOIS[m1 - 1]} ${y1} au ${j2} ${MOIS[m2 - 1]} ${y2}`;
+  const mois = calendrier().mois;
+  const j1 = jourDuMois(d1);
+  const finTexte = `${jourDuMois(d2)} ${mois[m2 - 1]} ${y2}`;
+  const debutTexte = y1 === y2 && m1 === m2 ? j1 : y1 === y2 ? `${j1} ${mois[m1 - 1]}` : `${j1} ${mois[m1 - 1]} ${y1}`;
+  return t('du {debut} au {fin}', { debut: debutTexte, fin: finTexte });
 }
 
-/** « S2 - 5 au 11 oct. » : semaines du lundi au dimanche, tronquées aux bornes du mois. */
+/** « S2 - 5 au 11 oct. » (en anglais « W2 - 5 to 11 Oct ») : semaines du lundi au dimanche, tronquées aux bornes du mois. */
 function semaineLabel(iso) {
   const [y, m, d] = parts(iso);
   const day = utc(iso);
@@ -944,7 +980,7 @@ function semaineLabel(iso) {
   const start = monday < first ? first : monday;
   const end = sunday > last ? last : sunday;
   const n = Math.round((monday - mondayOf(first)) / (7 * 86400000)) + 1;
-  return `S${n} - ${start.getUTCDate()} au ${end.getUTCDate()} ${MOIS_COURTS[m - 1]}`;
+  return t('S{n} - {debut} au {fin} {mois}', { n, debut: start.getUTCDate(), fin: end.getUTCDate(), mois: calendrier().moisCourts[m - 1] });
 }
 
 function excelDate(iso) {
@@ -997,7 +1033,7 @@ async function buildWorkbook(posts, { photos = true } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Calendy';
   const structure = nomStructure();
-  wb.title = structure ? `Calendrier éditorial — ${structure}` : 'Calendrier éditorial';
+  wb.title = structure ? `${t('Calendrier éditorial')} — ${structure}` : t('Calendrier éditorial');
   wb.created = new Date();
 
   /* Feuille 1 : posts */
@@ -1006,32 +1042,32 @@ async function buildWorkbook(posts, { photos = true } = {}) {
   const maxImages = (slot) => posts.reduce((m, p) => Math.max(m, imagesDe(p, slot).length), 0);
   const avecPhotos = photos && (maxImages('meta') > 0 || maxImages('linkedin') > 0);
   const largeurPhoto = (slot) => (maxImages(slot) > 1 ? 34 : 24);
-  const ws = wb.addWorksheet('Calendrier éditorial', { views: [{ state: 'frozen', ySplit: 1, xSplit: 3 }] });
+  const ws = wb.addWorksheet(t('Calendrier éditorial'), { views: [{ state: 'frozen', ySplit: 1, xSplit: 3 }] });
   ws.columns = [
-    { header: 'Date de publication', key: 'date', width: 16, style: { numFmt: 'dd/mm/yyyy' } },
-    { header: 'Jour', key: 'jour', width: 11 },
-    { header: 'Heure', key: 'heure', width: 8 },
-    { header: 'Semaine', key: 'semaine', width: 20 },
-    { header: 'Réseau(x)', key: 'reseaux', width: 22 },
-    { header: 'Atelier / Thème', key: 'atelier', width: 20 },
-    { header: 'Titre', key: 'titre', width: 38 },
-    { header: 'Description / légende', key: 'description', width: 70 },
+    { header: t('Date de publication'), key: 'date', width: 16, style: { numFmt: 'dd/mm/yyyy' } },
+    { header: t('Jour'), key: 'jour', width: 11 },
+    { header: t('Heure'), key: 'heure', width: 8 },
+    { header: t('Semaine'), key: 'semaine', width: 20 },
+    { header: t('Réseau(x)'), key: 'reseaux', width: 22 },
+    { header: t('Atelier / Thème'), key: 'atelier', width: 20 },
+    { header: t('Titre'), key: 'titre', width: 38 },
+    { header: t('Description / légende'), key: 'description', width: 70 },
     { header: 'Hashtags', key: 'hashtags', width: 34 },
-    { header: 'Idée visuelle', key: 'image', width: 40 },
+    { header: t('Idée visuelle'), key: 'image', width: 40 },
     ...(avecPhotos
       ? [
-          { header: 'Photo Instagram + Facebook', key: 'photoMeta', width: largeurPhoto('meta') },
-          { header: 'Photo LinkedIn', key: 'photoLinkedin', width: largeurPhoto('linkedin') },
+          { header: t('Photo Instagram + Facebook'), key: 'photoMeta', width: largeurPhoto('meta') },
+          { header: t('Photo LinkedIn'), key: 'photoLinkedin', width: largeurPhoto('linkedin') },
         ]
       : []),
-    { header: 'Événement', key: 'evenement', width: 30 },
-    { header: "Date de l'événement", key: 'dateEvenement', width: 26 },
-    { header: "Explication de l'événement", key: 'explication', width: 52 },
-    { header: 'Angle du post', key: 'angle', width: 40 },
-    { header: 'Point de vigilance', key: 'vigilance', width: 40 },
-    { header: 'Statut', key: 'statut', width: 15 },
+    { header: t('Événement'), key: 'evenement', width: 30 },
+    { header: t("Date de l'événement"), key: 'dateEvenement', width: 26 },
+    { header: t("Explication de l'événement"), key: 'explication', width: 52 },
+    { header: t('Angle du post'), key: 'angle', width: 40 },
+    { header: t('Point de vigilance'), key: 'vigilance', width: 40 },
+    { header: t('Statut'), key: 'statut', width: 15 },
     // En dernier : ajoutée après coup, elle ne décale aucune colonne d'un fichier qu'on a l'habitude de lire.
-    { header: 'Lien Canva', key: 'canva', width: 34 },
+    { header: t('Lien Canva'), key: 'canva', width: 34 },
   ];
   styleHeader(ws.getRow(1));
   for (const p of posts) {
@@ -1052,8 +1088,8 @@ async function buildWorkbook(posts, { photos = true } = {}) {
       explication: ev ? ev.explication : '',
       angle: p.angle,
       vigilance: p.vigilance,
-      canva: p.lienCanva ? { text: 'Ouvrir dans Canva', hyperlink: p.lienCanva } : '',
-      statut: STATUT_LIBELLES[p.statut],
+      canva: p.lienCanva ? { text: t('Ouvrir dans Canva'), hyperlink: p.lienCanva } : '',
+      statut: libelleStatut(p.statut),
     });
     row.alignment = { vertical: 'top', wrapText: true };
     row.getCell('date').alignment = { vertical: 'top', horizontal: 'left' };
@@ -1107,13 +1143,13 @@ async function buildWorkbook(posts, { photos = true } = {}) {
     .map((id) => evById.get(id))
     .filter(Boolean)
     .sort((a, b) => a.dateDebut.localeCompare(b.dateDebut) || a.nom.localeCompare(b.nom));
-  const we = wb.addWorksheet('Événements', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const we = wb.addWorksheet(t('Événements'), { views: [{ state: 'frozen', ySplit: 1 }] });
   we.columns = [
-    { header: 'Date(s)', key: 'dates', width: 30 },
-    { header: 'Événement', key: 'nom', width: 38 },
-    { header: "Ce qu'il faut savoir", key: 'explication', width: 70 },
-    { header: `Lien avec ${structure || 'la structure'}`, key: 'lien', width: 60 },
-    { header: 'Posts prévus', key: 'nb', width: 13 },
+    { header: t('Date(s)'), key: 'dates', width: 30 },
+    { header: t('Événement'), key: 'nom', width: 38 },
+    { header: t("Ce qu'il faut savoir"), key: 'explication', width: 70 },
+    { header: t('Lien avec {structure}', { structure: structure || t('la structure') }), key: 'lien', width: 60 },
+    { header: t('Posts prévus'), key: 'nb', width: 13 },
   ];
   styleHeader(we.getRow(1));
   for (const ev of used) {
@@ -1143,7 +1179,7 @@ const route = (method, pattern, handler, options = {}) => routes.push({ method, 
 /** Normalise le résultat d'une route : le corps seul pour un appel interne (l'agent). */
 async function appelerRoute(method, chemin, { body, query = {}, meta } = {}) {
   const r = routes.find((x) => x.method === method && x.pattern.test(chemin));
-  if (!r) throw new HttpError(404, 'Route inconnue.');
+  if (!r) throw new HttpError(404, t('Route inconnue.'));
   const executer = () => r.handler({ params: chemin.match(r.pattern).slice(1), query, body });
   const resultat = await (method === 'GET' ? executer() : avecHistorique(executer, meta));
   return resultat && resultat.status && resultat.body !== undefined ? resultat.body : resultat;
@@ -1162,9 +1198,9 @@ const agent = creerAgent({ dataDir: DATA_DIR, HttpError, appelerRoute, instantLo
  */
 function appliquerVisuelMocky(postId, visuel, r) {
   const info = lireImage(r.png);
-  if (!info || info.type !== 'image/png' || !info.largeur || !info.hauteur) throw new HttpError(424, 'Mocky n’a pas renvoyé une image PNG valide.');
-  if (r.png.length > PHOTO_MAX * 4) throw new HttpError(424, 'Le PNG reçu de Mocky est trop lourd.');
-  if (r.pptx.length < 4 || r.pptx.readUInt32BE(0) !== 0x504b0304) throw new HttpError(424, 'Le fichier Canva reçu de Mocky n’est pas un .pptx valide.');
+  if (!info || info.type !== 'image/png' || !info.largeur || !info.hauteur) throw new HttpError(424, t('Mocky n’a pas renvoyé une image PNG valide.'));
+  if (r.png.length > PHOTO_MAX * 4) throw new HttpError(424, t('Le PNG reçu de Mocky est trop lourd.'));
+  if (r.pptx.length < 4 || r.pptx.readUInt32BE(0) !== 0x504b0304) throw new HttpError(424, t('Le fichier Canva reçu de Mocky n’est pas un .pptx valide.'));
   const ecrits = [];
   const ecrire = (fichier, octets) => {
     const tmp = `${cheminPhoto(fichier)}.tmp`;
@@ -1175,12 +1211,12 @@ function appliquerVisuelMocky(postId, visuel, r) {
   try {
     return avecHistorique(() => {
       const post = db.posts.find((p) => p.id === postId);
-      if (!post) throw new HttpError(404, 'Ce post a été supprimé pendant que Mocky travaillait.');
+      if (!post) throw new HttpError(404, t('Ce post a été supprimé pendant que Mocky travaillait.'));
       post.photos = normaliserPhotos(post.photos);
       const ancien = post.mocky && post.mocky.visuels && post.mocky.visuels[visuel];
       const liste = post.photos[visuel];
       const place = ancien ? liste.findIndex((f) => f.fichier === ancien.fichier) : -1;
-      if (place < 0 && liste.length >= PHOTOS_PAR_VISUEL) throw new HttpError(400, `Maximum ${PHOTOS_PAR_VISUEL} images par visuel : retire-en une pour accueillir celle de Mocky.`);
+      if (place < 0 && liste.length >= PHOTOS_PAR_VISUEL) throw new HttpError(400, t('Maximum {n} images par visuel : retire-en une pour accueillir celle de Mocky.', { n: PHOTOS_PAR_VISUEL }));
       fs.mkdirSync(IMAGES_DIR, { recursive: true });
       const fichier = nomFichierUnique(postId, visuel, 'png');
       ecrire(fichier, r.png);
@@ -1213,12 +1249,13 @@ const mocky = creerMocky({
   nomStructure,
   lirePost: (id) => {
     const post = db.posts.find((p) => p.id === id);
-    if (!post) throw new HttpError(404, 'Post introuvable.');
+    if (!post) throw new HttpError(404, t('Post introuvable.'));
     return cloneJson(post);
   },
+  // Pour le brief envoyé à Mocky, rédigé en français : la période aussi.
   nomEvenement: (id) => {
     const ev = db.evenements.find((e) => e.id === id);
-    return ev ? `${ev.nom} (${periodeFr(ev.dateDebut, ev.dateFin || ev.dateDebut)})` : '';
+    return ev ? `${ev.nom} (${avecLangue('fr', () => periodeFr(ev.dateDebut, ev.dateFin || ev.dateDebut))})` : '';
   },
   appliquer: appliquerVisuelMocky,
 });
@@ -1288,19 +1325,19 @@ route('GET', /^\/api\/mocky\/taches\/([\w-]+)$/, ({ params }) => mocky.lireTache
 route('POST', /^\/api\/posts\/([\w-]+)\/mocky$/, ({ params, body }) => mocky.lancer(params[0], body), SANS_HISTORIQUE);
 route('GET', /^\/api\/posts\/([\w-]+)\/mocky\/modele$/, ({ params }) => {
   const post = db.posts.find((p) => p.id === params[0]);
-  if (!post) throw new HttpError(404, 'Post introuvable.');
+  if (!post) throw new HttpError(404, t('Post introuvable.'));
   return mocky.modelePour(post);
 });
 route('GET', /^\/api\/posts\/([\w-]+)\/canva\/(meta|linkedin)$/, ({ params }) => {
   const post = db.posts.find((p) => p.id === params[0]);
-  if (!post) throw new HttpError(404, 'Post introuvable.');
+  if (!post) throw new HttpError(404, t('Post introuvable.'));
   const v = post.mocky && post.mocky.visuels && post.mocky.visuels[params[1]];
-  if (!v || !v.canva) throw new HttpError(404, 'Pas de fichier Canva pour ce visuel.');
+  if (!v || !v.canva) throw new HttpError(404, t('Pas de fichier Canva pour ce visuel.'));
   let raw;
   try {
     raw = fs.readFileSync(cheminPhoto(v.canva));
   } catch {
-    throw new HttpError(404, 'Fichier Canva introuvable sur le serveur.');
+    throw new HttpError(404, t('Fichier Canva introuvable sur le serveur.'));
   }
   return { raw, type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', filename: v.nomCanva || `${post.datePublication}_${params[1]}_Canva.pptx` };
 });
@@ -1310,7 +1347,7 @@ route('GET', /^\/api\/state$/, () => ({
   structure: nomStructure(),
   evenements: [...db.evenements].sort((a, b) => a.dateDebut.localeCompare(b.dateDebut) || a.nom.localeCompare(b.nom)),
   posts: [...db.posts].sort(byDate),
-  statuts: STATUT_LIBELLES,
+  statuts: libellesStatuts(),
   plateformes: PLATEFORMES,
 }));
 
@@ -1331,13 +1368,13 @@ route('POST', /^\/api\/evenements$/, ({ body }) => {
 
 route('GET', /^\/api\/evenements\/([\w-]+)$/, ({ params }) => {
   const ev = db.evenements.find((e) => e.id === params[0]);
-  if (!ev) throw new HttpError(404, 'Événement introuvable.');
+  if (!ev) throw new HttpError(404, t('Événement introuvable.'));
   return { ...ev, posts: db.posts.filter((p) => p.eventId === ev.id).sort(byDate) };
 });
 
 route('PUT', /^\/api\/evenements\/([\w-]+)$/, ({ params, body }) => {
   const i = db.evenements.findIndex((e) => e.id === params[0]);
-  if (i < 0) throw new HttpError(404, 'Événement introuvable.');
+  if (i < 0) throw new HttpError(404, t('Événement introuvable.'));
   db.evenements[i] = cleanEvent(body, db.evenements[i]);
   saveDb();
   return db.evenements[i];
@@ -1345,7 +1382,7 @@ route('PUT', /^\/api\/evenements\/([\w-]+)$/, ({ params, body }) => {
 
 route('DELETE', /^\/api\/evenements\/([\w-]+)$/, ({ params }) => {
   const i = db.evenements.findIndex((e) => e.id === params[0]);
-  if (i < 0) throw new HttpError(404, 'Événement introuvable.');
+  if (i < 0) throw new HttpError(404, t('Événement introuvable.'));
   const [removed] = db.evenements.splice(i, 1);
   let detaches = 0;
   for (const p of db.posts) {
@@ -1370,11 +1407,11 @@ route('POST', /^\/api\/posts$/, ({ body }) => {
 
 // Changement de statut en lot : { ids: [...], statut: 'valide' } — déclaré avant /:id
 route('POST', /^\/api\/posts\/statut$/, ({ body }) => {
-  if (!body || !Array.isArray(body.ids) || !body.ids.length) throw new HttpError(400, 'Champ « ids » (liste) attendu.');
+  if (!body || !Array.isArray(body.ids) || !body.ids.length) throw new HttpError(400, t('Champ « ids » (liste) attendu.'));
   const nouveau = statut(body.statut);
   const trouves = db.posts.filter((p) => body.ids.includes(p.id));
   const inconnus = body.ids.filter((id) => !trouves.some((p) => p.id === id));
-  if (inconnus.length) throw new HttpError(404, `Posts introuvables : ${inconnus.join(', ')}`);
+  if (inconnus.length) throw new HttpError(404, t('Posts introuvables : {ids}', { ids: inconnus.join(', ') }));
   if (nouveau === 'planifie') {
     const archives = trouves.filter((p) => p.archive);
     if (archives.length) throw new HttpError(400, messageArchivePlanifie(archives.map((p) => p.titre)));
@@ -1401,14 +1438,14 @@ route('POST', /^\/api\/posts\/([\w-]+)\/cloner$/, ({ params, body }) => clonerPo
 
 route('GET', /^\/api\/posts\/([\w-]+)$/, ({ params }) => {
   const post = db.posts.find((p) => p.id === params[0]);
-  if (!post) throw new HttpError(404, 'Post introuvable.');
+  if (!post) throw new HttpError(404, t('Post introuvable.'));
   const ev = post.eventId ? db.evenements.find((e) => e.id === post.eventId) : null;
   return { ...post, evenement: ev || null };
 });
 
 route('PUT', /^\/api\/posts\/([\w-]+)$/, ({ params, body }) => {
   const i = db.posts.findIndex((p) => p.id === params[0]);
-  if (i < 0) throw new HttpError(404, 'Post introuvable.');
+  if (i < 0) throw new HttpError(404, t('Post introuvable.'));
   db.posts[i] = cleanPost(body, db.posts[i]);
   saveDb();
   return db.posts[i];
@@ -1416,7 +1453,7 @@ route('PUT', /^\/api\/posts\/([\w-]+)$/, ({ params, body }) => {
 
 route('DELETE', /^\/api\/posts\/([\w-]+)$/, ({ params }) => {
   const i = db.posts.findIndex((p) => p.id === params[0]);
-  if (i < 0) throw new HttpError(404, 'Post introuvable.');
+  if (i < 0) throw new HttpError(404, t('Post introuvable.'));
   const [removed] = db.posts.splice(i, 1);
   saveDb(); // ses images restent sur le disque tant que l'historique permet d'annuler la suppression
   return { ok: true, supprime: removed.id };
@@ -1433,29 +1470,29 @@ route('DELETE', /^\/api\/posts\/([\w-]+)$/, ({ params }) => {
  */
 route('GET', /^\/api\/posts\/([\w-]+)\/photo\/(meta|linkedin)(?:\/([\w.-]+))?$/, ({ params }) => {
   const post = db.posts.find((p) => p.id === params[0]);
-  if (!post) throw new HttpError(404, 'Post introuvable.');
+  if (!post) throw new HttpError(404, t('Post introuvable.'));
   const liste = normaliserPhotos(post.photos)[params[1]];
   const photo = params[2] ? liste.find((f) => f.fichier === params[2]) : liste[0];
-  if (!photo) throw new HttpError(404, params[2] ? 'Image introuvable pour ce visuel.' : 'Pas de photo pour ce visuel.');
+  if (!photo) throw new HttpError(404, params[2] ? t('Image introuvable pour ce visuel.') : t('Pas de photo pour ce visuel.'));
   let raw;
   try {
     raw = fs.readFileSync(cheminPhoto(photo.fichier));
   } catch {
-    throw new HttpError(404, 'Fichier photo introuvable sur le serveur.');
+    throw new HttpError(404, t('Fichier photo introuvable sur le serveur.'));
   }
   return { raw, type: photo.type, inline: true, cache: 'private, max-age=3600' };
 });
 
 route('DELETE', /^\/api\/posts\/([\w-]+)\/photo\/(meta|linkedin)(?:\/([\w.-]+))?$/, ({ params }) => {
   const post = db.posts.find((p) => p.id === params[0]);
-  if (!post) throw new HttpError(404, 'Post introuvable.');
+  if (!post) throw new HttpError(404, t('Post introuvable.'));
   post.photos = normaliserPhotos(post.photos);
   const slot = params[1];
   const anciennes = post.photos[slot];
   let retirees = anciennes;
   if (params[2]) {
     retirees = anciennes.filter((f) => f.fichier === params[2]);
-    if (!retirees.length) throw new HttpError(404, 'Image introuvable pour ce visuel.');
+    if (!retirees.length) throw new HttpError(404, t('Image introuvable pour ce visuel.'));
   }
   post.photos[slot] = anciennes.filter((f) => !retirees.includes(f));
   saveDb();
@@ -1464,7 +1501,7 @@ route('DELETE', /^\/api\/posts\/([\w-]+)\/photo\/(meta|linkedin)(?:\/([\w.-]+))?
 
 route('PUT', /^\/api\/posts\/([\w-]+)\/photo\/(meta|linkedin)\/ordre$/, ({ params, body }) => {
   const post = db.posts.find((p) => p.id === params[0]);
-  if (!post) throw new HttpError(404, 'Post introuvable.');
+  if (!post) throw new HttpError(404, t('Post introuvable.'));
   post.photos = normaliserPhotos(post.photos);
   const slot = params[1];
   const liste = post.photos[slot];
@@ -1475,7 +1512,7 @@ route('PUT', /^\/api\/posts\/([\w-]+)\/photo\/(meta|linkedin)\/ordre$/, ({ param
     new Set(fichiers).size !== fichiers.length ||
     !liste.every((f) => fichiers.includes(f.fichier))
   ) {
-    throw new HttpError(400, 'Champ « fichiers » : indique toutes les images du visuel, une seule fois chacune, dans le nouvel ordre.');
+    throw new HttpError(400, t('Champ « fichiers » : indique toutes les images du visuel, une seule fois chacune, dans le nouvel ordre.'));
   }
   post.photos[slot] = fichiers.map((nom) => liste.find((f) => f.fichier === nom));
   saveDb();
@@ -1494,11 +1531,12 @@ route('GET', /^\/api\/export\.xlsx$/, async ({ query }) => {
   const posts = filterPosts({ statut: statuts.join(','), du: query.du, au: query.au });
   const buffer = await buildWorkbook(posts, { photos: query.photos !== '0' });
   const stamp = new Date().toISOString().slice(0, 10);
-  const periode = query.du || query.au ? `_${query.du || 'debut'}_${query.au || 'fin'}` : '';
+  const en = langueCourante() === 'en';
+  const periode = query.du || query.au ? `_${query.du || (en ? 'start' : 'debut')}_${query.au || (en ? 'end' : 'fin')}` : '';
   return {
     raw: Buffer.from(buffer),
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    filename: `Calendrier_editorial${suffixeStructure()}${periode}_${stamp}.xlsx`,
+    filename: `${en ? 'Editorial_calendar' : 'Calendrier_editorial'}${suffixeStructure()}${periode}_${stamp}.xlsx`,
     headers: { 'X-Calendy-Posts': String(posts.length) },
   };
 });
@@ -1531,13 +1569,16 @@ function tokenOk(req) {
 }
 
 function readBody(req) {
+  // Les événements du flux ne s'exécutent pas dans la langue de la requête : les messages se préparent ici.
+  const tropGros = t('Requête trop volumineuse.');
+  const illisible = t('JSON invalide.');
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
       if (size > 1_000_000) {
-        reject(new HttpError(413, 'Requête trop volumineuse.'));
+        reject(new HttpError(413, tropGros));
         req.destroy();
       } else chunks.push(c);
     });
@@ -1546,7 +1587,7 @@ function readBody(req) {
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
       } catch {
-        reject(new HttpError(400, 'JSON invalide.'));
+        reject(new HttpError(400, illisible));
       }
     });
     req.on('error', reject);
@@ -1585,8 +1626,8 @@ function adressePublique(req) {
 }
 
 /** Petite page HTML (erreur de connexion), au style de Calendy. */
-function pageKosmy(res, status, titre, message, { lien = '/', libelle = 'Retour à Calendy', cookies = [] } = {}) {
-  const html = Buffer.from(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+function pageKosmy(res, status, titre, message, { lien = '/', libelle = t('Retour à Calendy'), cookies = [] } = {}) {
+  const html = Buffer.from(`<!doctype html><html lang="${langueCourante()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escHtml(titre)} · Calendy</title>
 <style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;font:17px/1.55 "Atkinson Hyperlegible","Segoe UI",system-ui,sans-serif;color:#1B2A41;background:radial-gradient(900px 440px at 88% -60px,#D5E4FB 0,transparent 72%) no-repeat,radial-gradient(760px 400px at 6% -60px,#FFE7BF 0,transparent 72%) no-repeat,#F8F5EF}
@@ -1624,12 +1665,12 @@ async function parcoursKosmy(req, res, pathname, query) {
   } catch (err) {
     if (!(err instanceof OidcErreur)) throw err;
     if (err.code === 'non_relie') {
-      return pageKosmy(res, 403, 'Compte non relié', `${err.message} Ouvre Calendy avec le jeton d’accès, puis Réglages → Kosmy Board → « Relier à Kosmy Board ».`, { libelle: 'Se connecter avec le jeton' });
+      return pageKosmy(res, 403, t('Compte non relié'), `${err.message} ${t('Ouvre Calendy avec le jeton d’accès, puis Réglages → Kosmy Board → « Relier à Kosmy Board ».')}`, { libelle: t('Se connecter avec le jeton') });
     }
     // Compte désactivé depuis le Board, ou accès donné par le Board impossible à appliquer : la raison, telle quelle.
-    if (err.code === 'desactive' || err.code === 'acces') return pageKosmy(res, 403, 'Accès refusé', err.message);
+    if (err.code === 'desactive' || err.code === 'acces') return pageKosmy(res, 403, t('Accès refusé'), err.message);
     if (!['state', 'refuse', 'inactif'].includes(err.code)) console.warn(`Connexion Kosmy Board refusée (${err.code}) : ${err.message}`);
-    return pageKosmy(res, err.code === 'refuse' ? 403 : 400, 'Connexion impossible', err.message);
+    return pageKosmy(res, err.code === 'refuse' ? 403 : 400, t('Connexion impossible'), err.message);
   }
 }
 
@@ -1688,10 +1729,10 @@ async function apiKosmy(req, res, pathname, acces) {
   }
   // Le reste règle la connexion unique : réservé au jeton, jamais à une session ouverte par le Board.
   if (acces.type !== 'jeton') {
-    throw new HttpError(403, acces.type === 'ouvert' ? 'Définis d’abord CALENDY_TOKEN sur le serveur.' : 'Réservé à une connexion avec le jeton d’accès de Calendy.');
+    throw new HttpError(403, acces.type === 'ouvert' ? t('Définis d’abord CALENDY_TOKEN sur le serveur.') : t('Réservé à une connexion avec le jeton d’accès de Calendy.'));
   }
   const corps = async () => {
-    if (!/^application\/json/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'Content-Type application/json requis.');
+    if (!/^application\/json/i.test(req.headers['content-type'] || '')) throw new HttpError(415, t('Content-Type application/json requis.'));
     return readBody(req);
   };
   if (req.method === 'GET' && pathname === '/api/kosmy-board/reglages') {
@@ -1716,11 +1757,11 @@ async function apiKosmy(req, res, pathname, acces) {
   if (req.method === 'POST' && pathname === '/api/kosmy-board/retirer') {
     const body = await corps();
     // Retirer un compte de la liste demande de ressaisir le jeton, comme un mot de passe.
-    if (!jetonEgal(nettoyerJeton(body.jeton), TOKEN)) throw new HttpError(403, 'Jeton d’accès incorrect : le compte n’a pas été retiré.');
+    if (!jetonEgal(nettoyerJeton(body.jeton), TOKEN)) throw new HttpError(403, t('Jeton d’accès incorrect : le compte n’a pas été retiré.'));
     send(res, 200, kosmy.retirer(String(body.sub || ''), base), SECURITY_HEADERS);
     return true;
   }
-  throw new HttpError(404, 'Route inconnue.');
+  throw new HttpError(404, t('Route inconnue.'));
 }
 
 async function handle(req, res) {
@@ -1746,17 +1787,18 @@ async function handle(req, res) {
   }
 
   if (req.method === 'GET' && (pathname === LOGIN_PATH || pathname === CALLBACK_PATH)) return parcoursKosmy(req, res, pathname, query);
-  if (adminBoard.concerne(pathname)) return adminBoard.traiter(req, res, pathname);
-  if (usersBoard.concerne(pathname)) return usersBoard.traiter(req, res, pathname);
+  // Le Board choisit la langue par Accept-Language, à sa façon (langueDe) : les messages de Calendy qu'il relaie suivent la même.
+  if (adminBoard.concerne(pathname)) return avecLangue(langueDe(req.headers['accept-language']), () => adminBoard.traiter(req, res, pathname));
+  if (usersBoard.concerne(pathname)) return avecLangue(langueDe(req.headers['accept-language']), () => usersBoard.traiter(req, res, pathname));
 
-  if (!pathname.startsWith('/api/')) return send(res, 404, { error: 'Introuvable.' }, SECURITY_HEADERS);
+  if (!pathname.startsWith('/api/')) return send(res, 404, { error: t('Introuvable.') }, SECURITY_HEADERS);
 
   // Anti-CSRF : un navigateur qui appelle l'API depuis un autre site envoie un en-tête Origin différent de l'hôte.
   // Le pont MCP et curl n'envoient pas d'Origin ; l'interface, elle, appelle son propre hôte.
   if (req.headers.origin) {
     let origineHote = '';
     try { origineHote = new URL(req.headers.origin).host; } catch { /* origine illisible : refusée plus bas */ }
-    if (origineHote !== req.headers.host) return send(res, 403, { error: 'Origine non autorisée.' }, SECURITY_HEADERS);
+    if (origineHote !== req.headers.host) return send(res, 403, { error: t('Origine non autorisée.') }, SECURITY_HEADERS);
   }
 
   // Ce que la page de connexion a besoin de savoir sans être connectée : la connexion par le Board est-elle proposée ?
@@ -1773,7 +1815,7 @@ async function handle(req, res) {
   let acces = { type: TOKEN ? 'jeton' : 'ouvert' };
   if (pathname !== '/api/health' && !tokenOk(req)) {
     const compte = kosmy.session(req);
-    if (!compte) return send(res, 401, { error: 'Jeton d’accès manquant ou invalide.' }, SECURITY_HEADERS);
+    if (!compte) return send(res, 401, { error: t('Jeton d’accès manquant ou invalide.') }, SECURITY_HEADERS);
     acces = { type: 'kosmy', compte };
   }
 
@@ -1802,7 +1844,7 @@ async function handle(req, res) {
     if (!match) continue;
     const hasBody = req.method === 'POST' || req.method === 'PUT';
     if (hasBody && !/^application\/json/i.test(req.headers['content-type'] || '')) {
-      throw new HttpError(415, 'Content-Type application/json requis.');
+      throw new HttpError(415, t('Content-Type application/json requis.'));
     }
     const body = hasBody ? await readBody(req) : undefined;
     const executer = () => r.handler({ params: match.slice(1), query, body });
@@ -1832,15 +1874,17 @@ async function handle(req, res) {
     if (result && result.status && result.body !== undefined) return send(res, result.status, result.body, SECURITY_HEADERS);
     return send(res, 200, result, SECURITY_HEADERS);
   }
-  return send(res, 404, { error: 'Route inconnue.' }, SECURITY_HEADERS);
+  return send(res, 404, { error: t('Route inconnue.') }, SECURITY_HEADERS);
 }
 
+// Chaque requête s'exécute dans sa langue (X-Calendy-Lang, sinon Accept-Language, sinon français) : t() la retrouve
+// partout, y compris dans le travail qui continue après la réponse (tâches Mocky).
 const server = http.createServer((req, res) => {
-  handle(req, res).catch((err) => {
+  avecLangue(langueRequete(req), () => handle(req, res).catch((err) => {
     if (err instanceof HttpError) return send(res, err.status, { error: err.message }, SECURITY_HEADERS);
     console.error(err);
-    return send(res, 500, { error: 'Erreur interne du serveur.' }, SECURITY_HEADERS);
-  });
+    return send(res, 500, { error: t('Erreur interne du serveur.') }, SECURITY_HEADERS);
+  }));
 });
 
 if (require.main === module) {

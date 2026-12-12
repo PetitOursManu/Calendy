@@ -18,6 +18,8 @@
  */
 
 const { langueDe } = require('./kosmy-board-admin.js');
+// `t` est ici le traducteur des textes du protocole (TEXTES) ; celui de Calendy (i18n.js) s'appelle `traduire`.
+const { t: traduire, langueCourante } = require('./i18n.js');
 
 const USERS_PATH = '/api/kosmy-board/users';
 const PROTOCOLE_USERS = 'kosmy.board-users.v1';
@@ -115,8 +117,8 @@ const tr = (langue) => {
   return (cle, vars = {}) => String(textes[cle] ?? TEXTES.fr[cle] ?? cle).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
 };
 
-/** Le texte d'une AccesErreur dans la langue voulue (fr par défaut, comme l'interface de Calendy). */
-const messageAcces = (err, langue = 'fr') => {
+/** Le texte d'une AccesErreur dans la langue voulue (par défaut celle de la requête en cours, français hors requête). */
+const messageAcces = (err, langue = langueCourante()) => {
   const t = tr(langue);
   return t(err.cle, { ...err.vars, champ: err.vars.champ ? t(`champ.${err.vars.champ}`) : '' });
 };
@@ -162,10 +164,10 @@ function verifierAcces(corps, actuelles) {
 function refusRestrictions(methode, pathname, restrictions) {
   const r = restrictions || SANS_RESTRICTION;
   if (r.lectureSeule && methode !== 'GET' && methode !== 'HEAD') {
-    return 'Ton accès à Calendy est en lecture seule : tu peux consulter et exporter le calendrier, pas le modifier.';
+    return traduire('Ton accès à Calendy est en lecture seule : tu peux consulter et exporter le calendrier, pas le modifier.');
   }
   if (r.agentIA === false && pathname.startsWith('/api/agent/') && !(methode === 'GET' && pathname === '/api/agent/reglages')) {
-    return 'Ton accès à Calendy ne comprend pas l’agent IA.';
+    return traduire('Ton accès à Calendy ne comprend pas l’agent IA.');
   }
   return null;
 }

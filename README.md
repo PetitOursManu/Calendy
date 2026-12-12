@@ -86,6 +86,18 @@ En bas à droite de l'écran, partout dans l'appli (y compris par-dessus une fic
 - Une image retirée reste sur le disque tant qu'une annulation peut la restaurer. Elle est effacée quand l'action sort de l'historique.
 - Le passage automatique de « Planifié » à « Publié » n'est pas une action de l'historique.
 
+### Langue : français ou anglais (English)
+
+Calendy existe en **français** et en **anglais**. Par défaut, il suit la **langue du navigateur** : un navigateur en français affiche Calendy en français ; un navigateur dans une autre langue (anglais, allemand…) l'affiche en anglais.
+
+- Pour choisir à la main : **Réglages, onglet Général, Langue** (Automatique, Français ou English). Le changement s'applique tout de suite, sans recharger la page.
+- Le choix est **propre à chaque navigateur** (il est gardé dans le navigateur, pas sur le serveur) : deux personnes peuvent utiliser Calendy chacune dans sa langue.
+- Tout ce qui vient du serveur suit la langue choisie : messages d'erreur, libellés d'Annuler / Rétablir, messages de l'agent IA et de Mocky, et l'**export Excel** (en-têtes, statuts, nom du fichier). En anglais, l'agent IA répond en anglais et rédige les nouveaux posts en anglais, sauf si on lui demande une autre langue.
+- Le **contenu** n'est jamais traduit : titres, légendes, hashtags et événements restent tels qu'ils ont été écrits.
+- Le connecteur Claude Desktop (MCP) reste en français.
+
+Pour les développeurs : chaque texte de l'interface passe par `tr('texte français')` dans `public/index.html` (le texte français sert de clé, sa traduction est dans la table `TRADUCTIONS`), et côté serveur par `t()` / `tn()` de `i18n.js` (traductions dans `i18n-en.js`). La page envoie la langue choisie dans l'en-tête `X-Calendy-Lang` ; sans cet en-tête, le serveur regarde `Accept-Language`, puis répond en français.
+
 ## Agent IA
 
 Le bouton rond en bas à droite ouvre une petite fenêtre de discussion. L'agent agit directement sur le calendrier : ajouter ou modifier des posts et des événements, les déplacer, changer les statuts, cloner des posts, regarder leurs images. **Supprimer et fusionner demandent toujours un clic sur « Confirmer »** ; tout le reste s'annule avec le bouton Annuler.

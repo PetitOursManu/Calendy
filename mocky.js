@@ -19,6 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { t, tn, guillemets, nombre } = require('./i18n.js');
 
 const VISUELS = {
   meta: { libelle: 'Instagram et Facebook', ecran: 'instagram', court: 'Insta-Facebook' },
@@ -134,21 +135,21 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
   }
 
   function modifier(body) {
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Corps JSON attendu.');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, t('Corps JSON attendu.'));
     const r = lire();
     if ('url' in body) {
       const url = String(body.url ?? '').trim();
       if (url) {
         let u;
-        try { u = new URL(url); } catch { throw new HttpError(400, 'Adresse de Mocky invalide.'); }
-        if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, 'L’adresse de Mocky doit commencer par https://.');
+        try { u = new URL(url); } catch { throw new HttpError(400, t('Adresse de Mocky invalide.')); }
+        if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, t('L’adresse de Mocky doit commencer par https://.'));
       }
       r.url = url.slice(0, 300);
     }
     if ('cle' in body) {
       const cle = body.cle === null ? '' : String(body.cle).trim();
-      if (cle.length > 300 || /\s/.test(cle)) throw new HttpError(400, 'Clé Mocky invalide.');
-      if (cle && !cle.startsWith('mocky_ak_')) throw new HttpError(400, 'Une clé d’assistant Mocky commence par « mocky_ak_ ».');
+      if (cle.length > 300 || /\s/.test(cle)) throw new HttpError(400, t('Clé Mocky invalide.'));
+      if (cle && !cle.startsWith('mocky_ak_')) throw new HttpError(400, t('Une clé d’assistant Mocky commence par « mocky_ak_ ».'));
       r.cle = cle;
     }
     if ('modeleDefaut' in body) {
@@ -162,34 +163,34 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
       r.defautExemples = c.exemples;
     }
     if ('formats' in body) {
-      if (!body.formats || typeof body.formats !== 'object') throw new HttpError(400, 'Champ « formats » : { meta, linkedin }.');
+      if (!body.formats || typeof body.formats !== 'object') throw new HttpError(400, t('Champ « formats » : { meta, linkedin }.'));
       for (const v of Object.keys(VISUELS)) {
         if (!(v in body.formats)) continue;
         const f = String(body.formats[v] || '');
-        if (f && !FORMATS[f]) throw new HttpError(400, `Format inconnu : ${f.slice(0, 40)}`);
+        if (f && !FORMATS[f]) throw new HttpError(400, t('Format inconnu : {format}', { format: f.slice(0, 40) }));
         r.formats[v] = f;
       }
     }
     if ('redacteur' in body) {
-      if (!REDACTEURS.includes(body.redacteur)) throw new HttpError(400, 'Champ « redacteur » : mocky ou calendy.');
+      if (!REDACTEURS.includes(body.redacteur)) throw new HttpError(400, t('Champ « redacteur » : mocky ou calendy.'));
       r.redacteur = body.redacteur;
     }
     if ('consignes' in body) {
-      if (typeof body.consignes !== 'string' || body.consignes.length > CONSIGNES_MAX) throw new HttpError(400, `Les consignes visuelles sont limitées à ${CONSIGNES_MAX.toLocaleString('fr-FR')} caractères.`);
+      if (typeof body.consignes !== 'string' || body.consignes.length > CONSIGNES_MAX) throw new HttpError(400, t('Les consignes visuelles sont limitées à {n} caractères.', { n: nombre(CONSIGNES_MAX) }));
       r.consignes = body.consignes.trim();
     }
     if ('consignesModeles' in body) {
       const c = body.consignesModeles;
-      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new HttpError(400, 'Champ « consignesModeles » : un objet { identifiant du modèle: consignes }.');
+      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new HttpError(400, t('Champ « consignesModeles » : un objet { identifiant du modèle: consignes }.'));
       r.consignesModeles = {};
       for (const [id, texte] of Object.entries(c).slice(0, 100)) {
-        if (!MODELE_RE.test(id)) throw new HttpError(400, `Identifiant de modèle invalide : ${id.slice(0, 40)}`);
-        if (typeof texte !== 'string' || texte.length > CONSIGNES_MAX) throw new HttpError(400, `Les consignes d’un modèle sont limitées à ${CONSIGNES_MAX.toLocaleString('fr-FR')} caractères.`);
+        if (!MODELE_RE.test(id)) throw new HttpError(400, t('Identifiant de modèle invalide : {id}', { id: id.slice(0, 40) }));
+        if (typeof texte !== 'string' || texte.length > CONSIGNES_MAX) throw new HttpError(400, t('Les consignes d’un modèle sont limitées à {n} caractères.', { n: nombre(CONSIGNES_MAX) }));
         if (texte.trim()) r.consignesModeles[id] = texte.trim();
       }
     }
     if ('themes' in body) {
-      if (!Array.isArray(body.themes) || body.themes.length > 100) throw new HttpError(400, 'Champ « themes » : une liste de 100 règles au plus.');
+      if (!Array.isArray(body.themes) || body.themes.length > 100) throw new HttpError(400, t('Champ « themes » : une liste de 100 règles au plus.'));
       const vus = new Set();
       r.themes = [];
       for (const t of body.themes) {
@@ -201,7 +202,7 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
       }
     }
     if ('evenements' in body) {
-      if (!body.evenements || typeof body.evenements !== 'object' || Array.isArray(body.evenements)) throw new HttpError(400, 'Champ « evenements » : un objet { identifiant: modèle }.');
+      if (!body.evenements || typeof body.evenements !== 'object' || Array.isArray(body.evenements)) throw new HttpError(400, t('Champ « evenements » : un objet { identifiant: modèle }.'));
       r.evenements = {};
       for (const [id, v] of Object.entries(body.evenements).slice(0, 500)) {
         const c = choixDe(v);
@@ -216,7 +217,7 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
 
   function modeleOuVide(v) {
     const m = String(v ?? '').trim();
-    if (m && !MODELE_RE.test(m)) throw new HttpError(400, `Identifiant de modèle invalide : ${m.slice(0, 40)}`);
+    if (m && !MODELE_RE.test(m)) throw new HttpError(400, t('Identifiant de modèle invalide : {id}', { id: m.slice(0, 40) }));
     return m;
   }
 
@@ -227,14 +228,14 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
    */
   function choixDe(v) {
     if (typeof v === 'string' || v === null || v === undefined) return { mode: 'exact', modele: modeleOuVide(v), exemples: [] };
-    if (typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Choix de modèle invalide.');
+    if (typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, t('Choix de modèle invalide.'));
     if (v.mode === 'inspiration') {
-      if (!Array.isArray(v.exemples)) throw new HttpError(400, 'Champ « exemples » : une liste de modèles.');
+      if (!Array.isArray(v.exemples)) throw new HttpError(400, t('Champ « exemples » : une liste de modèles.'));
       const exemples = [...new Set(v.exemples.map(modeleOuVide).filter(Boolean))];
-      if (exemples.length > EXEMPLES_MAX) throw new HttpError(400, `${EXEMPLES_MAX} exemples au plus.`);
+      if (exemples.length > EXEMPLES_MAX) throw new HttpError(400, t('{n} exemples au plus.', { n: EXEMPLES_MAX }));
       return { mode: 'inspiration', modele: '', exemples };
     }
-    if (v.mode !== undefined && v.mode !== 'exact') throw new HttpError(400, 'Mode inconnu : exact ou inspiration.');
+    if (v.mode !== undefined && v.mode !== 'exact') throw new HttpError(400, t('Mode inconnu : exact ou inspiration.'));
     return { mode: 'exact', modele: modeleOuVide(v.modele), exemples: [] };
   }
   const choixRempli = (c) => (c.mode === 'inspiration' ? c.exemples.length > 0 : Boolean(c.modele));
@@ -257,19 +258,19 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
     if (err instanceof HttpError) return err;
     const m = String((err && err.message) || err || '');
     if ((err && err.code === -32001) || /timed? ?out|délai/i.test(m)) {
-      return new HttpError(ERREUR_SERVICE, 'Mocky ne répond pas au serveur de Calendy (délai dépassé). Vérifie que le serveur de Calendy peut joindre cette adresse ; si Calendy et Mocky tournent sur la même machine (Docker, Coolify), essaie l’adresse interne de Mocky, par exemple http://mocky:8787.');
+      return new HttpError(ERREUR_SERVICE, t('Mocky ne répond pas au serveur de Calendy (délai dépassé). Vérifie que le serveur de Calendy peut joindre cette adresse ; si Calendy et Mocky tournent sur la même machine (Docker, Coolify), essaie l’adresse interne de Mocky, par exemple http://mocky:8787.'));
     }
-    if (/401|403|invalid_token|Unauthorized/i.test(m)) return new HttpError(ERREUR_SERVICE, 'Mocky refuse la clé : vérifie la clé d’assistant (lecture + écriture) dans Réglages, onglet Mocky.');
-    if (/404/.test(m)) return new HttpError(ERREUR_SERVICE, 'Mocky ne répond pas à cette adresse : vérifie l’adresse, et que l’administrateur de Mocky a activé les assistants (MCP).');
-    if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|certificate|abort/i.test(m)) return new HttpError(ERREUR_SERVICE, `Le serveur de Calendy n’arrive pas à joindre Mocky à cette adresse (${m.slice(0, 120)}). Si Calendy et Mocky tournent sur la même machine, essaie l’adresse interne de Mocky.`);
-    if (/content type|Unexpected token|not valid JSON/i.test(m)) return new HttpError(ERREUR_SERVICE, 'À cette adresse, ce n’est pas le serveur MCP de Mocky qui répond (une page web à la place). Vérifie l’adresse, et que l’administrateur de Mocky a activé les assistants (MCP).');
-    return new HttpError(ERREUR_SERVICE, `Mocky a répondu par une erreur : ${m.slice(0, 200)}`);
+    if (/401|403|invalid_token|Unauthorized/i.test(m)) return new HttpError(ERREUR_SERVICE, t('Mocky refuse la clé : vérifie la clé d’assistant (lecture + écriture) dans Réglages, onglet Mocky.'));
+    if (/404/.test(m)) return new HttpError(ERREUR_SERVICE, t('Mocky ne répond pas à cette adresse : vérifie l’adresse, et que l’administrateur de Mocky a activé les assistants (MCP).'));
+    if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|certificate|abort/i.test(m)) return new HttpError(ERREUR_SERVICE, t('Le serveur de Calendy n’arrive pas à joindre Mocky à cette adresse ({detail}). Si Calendy et Mocky tournent sur la même machine, essaie l’adresse interne de Mocky.', { detail: m.slice(0, 120) }));
+    if (/content type|Unexpected token|not valid JSON/i.test(m)) return new HttpError(ERREUR_SERVICE, t('À cette adresse, ce n’est pas le serveur MCP de Mocky qui répond (une page web à la place). Vérifie l’adresse, et que l’administrateur de Mocky a activé les assistants (MCP).'));
+    return new HttpError(ERREUR_SERVICE, t('Mocky a répondu par une erreur : {detail}', { detail: m.slice(0, 200) }));
   }
 
   /** Une connexion MCP le temps d'une série d'appels. Mocky est sans état : rien n'est gardé entre deux séries. */
   async function avecClient(fn) {
     const c = connexion();
-    if (!c) throw new HttpError(400, 'Mocky n’est pas configuré : renseigne son adresse et une clé d’assistant dans Réglages, onglet Mocky.');
+    if (!c) throw new HttpError(400, t('Mocky n’est pas configuré : renseigne son adresse et une clé d’assistant dans Réglages, onglet Mocky.'));
     if (clientInjecte) return fn(clientInjecte(c));
     const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
     const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
@@ -294,9 +295,9 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
           const texte = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
           if (r.isError) {
             if (/moteur « client »|"client" engine/.test(texte)) {
-              throw new HttpError(ERREUR_SERVICE, 'Mocky n’autorise pas l’assistant à écrire le code. Dans Mocky : Admin → Assistants (MCP) → « Qui écrit le code d’un design », choisis « au choix » ou « le modèle de l’assistant ». Sinon, dans Calendy, Réglages → Mocky, choisis « Mocky » pour écrire le visuel.');
+              throw new HttpError(ERREUR_SERVICE, t('Mocky n’autorise pas l’assistant à écrire le code. Dans Mocky : Admin → Assistants (MCP) → « Qui écrit le code d’un design », choisis « au choix » ou « le modèle de l’assistant ». Sinon, dans Calendy, Réglages → Mocky, choisis « Mocky » pour écrire le visuel.'));
             }
-            throw new HttpError(ERREUR_SERVICE, `Mocky : ${texte.slice(0, 400) || 'refus sans explication.'}`);
+            throw new HttpError(ERREUR_SERVICE, t('Mocky : {detail}', { detail: texte.slice(0, 400) || t('refus sans explication.') }));
           }
           // Les images (la capture du visuel) servent à la vérification visuelle par l'agent.
           const images = (r.content || []).filter((b) => b.type === 'image' && b.data).map((b) => ({ mime: b.mimeType || 'image/jpeg', data: b.data }));
@@ -338,9 +339,9 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
     } catch (err) {
       throw erreurMocky(err);
     }
-    if (!res.ok) throw new HttpError(ERREUR_SERVICE, `Le fichier ${attendu} n’a pas pu être téléchargé depuis Mocky (${res.status}).`);
+    if (!res.ok) throw new HttpError(ERREUR_SERVICE, t('Le fichier {fichier} n’a pas pu être téléchargé depuis Mocky ({code}).', { fichier: attendu, code: res.status }));
     const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > TELECHARGEMENT_MAX) throw new HttpError(ERREUR_SERVICE, `Le fichier ${attendu} reçu de Mocky est vide ou trop lourd.`);
+    if (!buf.length || buf.length > TELECHARGEMENT_MAX) throw new HttpError(ERREUR_SERVICE, t('Le fichier {fichier} reçu de Mocky est vide ou trop lourd.', { fichier: attendu }));
     return buf;
   }
 
@@ -362,28 +363,28 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
     if (manquants.length) {
       const ecriture = ['create_design', 'add_screen', 'edit_design'].every((n) => manquants.includes(n)) && !manquants.includes('get_design');
       throw new HttpError(ERREUR_SERVICE, ecriture && !manquants.includes('list_templates')
-        ? 'La clé Mocky est en « Lecture seule » : crée une clé « Lecture + écriture » dans Mocky (Réglages → Assistants connectés).'
-        : `Connexion réussie, mais ce Mocky ne propose pas : ${manquants.join(', ')}. Il tourne sur une version antérieure aux exports et aux modèles (pull request « MCP : export PNG / PPTX Canva et nouveau projet depuis un modèle »). Dans Coolify, relance un déploiement depuis la branche main qui RECONSTRUIT l’image (pas un simple redémarrage). Outils proposés aujourd’hui : ${offerts.join(', ') || 'aucun'}.`);
+        ? t('La clé Mocky est en « Lecture seule » : crée une clé « Lecture + écriture » dans Mocky (Réglages → Assistants connectés).')
+        : t('Connexion réussie, mais ce Mocky ne propose pas : {manquants}. Il tourne sur une version antérieure aux exports et aux modèles (pull request « MCP : export PNG / PPTX Canva et nouveau projet depuis un modèle »). Dans Coolify, relance un déploiement depuis la branche main qui RECONSTRUIT l’image (pas un simple redémarrage). Outils proposés aujourd’hui : {offerts}.', { manquants: manquants.join(', '), offerts: offerts.join(', ') || t('aucun') }));
     }
     if (lire().redacteur === 'calendy' && !offerts.includes('submit_screen')) {
-      throw new HttpError(ERREUR_SERVICE, 'Connexion réussie, mais ce Mocky ne laisse pas l’assistant écrire le code, et Calendy est réglé pour l’écrire. Dans Mocky : Admin → Assistants (MCP) → « Qui écrit le code d’un design », choisis « au choix » ou « le modèle de l’assistant ». Ou choisis ici « Mocky » pour écrire le visuel.');
+      throw new HttpError(ERREUR_SERVICE, t('Connexion réussie, mais ce Mocky ne laisse pas l’assistant écrire le code, et Calendy est réglé pour l’écrire. Dans Mocky : Admin → Assistants (MCP) → « Qui écrit le code d’un design », choisis « au choix » ou « le modèle de l’assistant ». Ou choisis ici « Mocky » pour écrire le visuel.'));
     }
     const liste = await listerModeles({ frais: true });
-    return { ok: true, message: liste.length ? `Connexion réussie : ${liste.length} modèle${liste.length > 1 ? 's' : ''} de projet dans ce compte Mocky.` : 'Connexion réussie, mais ce compte Mocky n’a encore aucun modèle de projet (dans Mocky : Exporter → Enregistrer comme modèle).', modeles: liste };
+    return { ok: true, message: liste.length ? tn(liste.length, 'Connexion réussie : {n} modèle de projet dans ce compte Mocky.', 'Connexion réussie : {n} modèles de projet dans ce compte Mocky.') : t('Connexion réussie, mais ce compte Mocky n’a encore aucun modèle de projet (dans Mocky : Exporter → Enregistrer comme modèle).'), modeles: liste };
   }
 
   /* ------------------------------ tâches ------------------------------ */
 
-  const vueTache = (t) => ({ id: t.id, postId: t.postId, visuel: t.visuel, action: t.action, etat: t.etat, etape: t.etape, message: t.message, remarques: t.remarques || [], debut: t.debut, fin: t.fin || null });
+  const vueTache = (x) => ({ id: x.id, postId: x.postId, visuel: x.visuel, action: x.action, etat: x.etat, etape: x.etape, message: x.message, remarques: x.remarques || [], debut: x.debut, fin: x.fin || null });
 
   function listerTaches() {
     return [...taches.values()].sort((a, b) => b.debut - a.debut).map(vueTache);
   }
 
   function lireTache(id) {
-    const t = taches.get(String(id));
-    if (!t) throw new HttpError(404, 'Tâche inconnue (le serveur a peut-être redémarré).');
-    return vueTache(t);
+    const tache = taches.get(String(id));
+    if (!tache) throw new HttpError(404, t('Tâche inconnue (le serveur a peut-être redémarré).'));
+    return vueTache(tache);
   }
 
   /** Le texte que Mocky lit comme le CONTENU du visuel (pas une consigne). */
@@ -424,10 +425,10 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
     const historique = [];
     let contrat = null;
     return async (r) => {
-      if (!ecrireCode) throw new HttpError(ERREUR_SERVICE, 'L’agent IA de Calendy n’est pas disponible pour écrire le visuel.');
+      if (!ecrireCode) throw new HttpError(ERREUR_SERVICE, t('L’agent IA de Calendy n’est pas disponible pour écrire le visuel.'));
       if (!contrat) {
         contrat = decouperContrat(r.texte || r0.texte);
-        if (!contrat) throw new HttpError(ERREUR_SERVICE, 'Mocky a demandé le code sans donner ses règles : réessaie.');
+        if (!contrat) throw new HttpError(ERREUR_SERVICE, t('Mocky a demandé le code sans donner ses règles : réessaie.'));
         historique.push({ role: 'user', content: contrat.demande });
       } else {
         historique.push({ role: 'user', content: `Le code envoyé ne s'affiche pas. Erreur de rendu :\n${String(r.renderError || r.texte || '').slice(0, 2000)}\n\nCorrige CETTE erreur seulement, sans rien changer d'autre, et renvoie le composant complet.` });
@@ -435,7 +436,7 @@ function creerMocky({ dataDir, HttpError, lirePost, nomEvenement, appliquer, nom
       const consignes = consignesPour(modele, reglages);
       const systeme = [contrat.regles, consignes ? `CONSIGNES VISUELLES DE L'UTILISATEUR (à respecter) :\n${consignes}` : '', CONSIGNE_COPIE].filter(Boolean).join('\n\n');
       const code = await ecrireCode({ systeme, messages: historique });
-      if (!code.trim()) throw new HttpError(ERREUR_SERVICE, 'L’agent IA n’a pas écrit de code pour ce visuel.');
+      if (!code.trim()) throw new HttpError(ERREUR_SERVICE, t('L’agent IA n’a pas écrit de code pour ce visuel.'));
       historique.push({ role: 'assistant', content: code });
       return code.slice(0, 300000);
     };
@@ -460,7 +461,7 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
   const ORIENTATIONS = { 'social-square': 'square', 'social-portrait': 'portrait', 'social-story': 'portrait', 'social-landscape': 'landscape' };
   async function choisirPhoto(m, post, visuel, modele, tache, reglages) {
     if (!ecrireCode) return {};
-    tache.etape = 'Recherche d’une photo';
+    tache.etape = t('Recherche d’une photo');
     const sujetFr = [post.imageIdee && `Idée d'image : ${post.imageIdee}`, `Titre du post : ${post.titre}`, post.atelier && `Atelier ou thème : ${post.atelier}`].filter(Boolean).join('\n');
     let requete = '';
     try {
@@ -477,7 +478,7 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
     try {
       res = await m.outil('search_free_images', { query: requete, orientation: ORIENTATIONS[format] || 'square' }, DELAI_LECTURE);
     } catch (err) {
-      return { sujet: requete, note: /not available|pas disponible/i.test(err.message) ? 'Les photos libres ne sont pas ouvertes à ce compte Mocky (Admin → Fournisseurs) : Mocky a fait sans photo choisie.' : `Recherche de photo impossible (${err.message.slice(0, 120)}).` };
+      return { sujet: requete, note: /not available|pas disponible/i.test(err.message) ? t('Les photos libres ne sont pas ouvertes à ce compte Mocky (Admin → Fournisseurs) : Mocky a fait sans photo choisie.') : t('Recherche de photo impossible ({detail}).', { detail: err.message.slice(0, 120) }) };
     }
     // Chaque candidate arrive en deux blocs : sa miniature, puis « id — titre ».
     const candidates = [];
@@ -490,7 +491,7 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
         miniature = null;
       }
     }
-    if (!candidates.length) return { sujet: requete, note: `Aucune photo libre trouvée pour « ${requete} ».` };
+    if (!candidates.length) return { sujet: requete, note: t('Aucune photo libre trouvée pour {requete}.', { requete: guillemets(requete) }) };
     const choix = candidates.slice(0, 8);
     let reponse = '';
     try {
@@ -502,9 +503,9 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
       return { sujet: requete };
     }
     const n = Number((reponse.match(/\d+/) || [])[0]);
-    if (/AUCUNE/i.test(reponse) || !n || !choix[n - 1]) return { sujet: requete, note: 'Aucune photo libre ne convenait : Mocky a fait sans photo choisie.' };
+    if (/AUCUNE/i.test(reponse) || !n || !choix[n - 1]) return { sujet: requete, note: t('Aucune photo libre ne convenait : Mocky a fait sans photo choisie.') };
     try {
-      tache.etape = 'Ajout de la photo';
+      tache.etape = t('Ajout de la photo');
       const ajout = await m.outil('add_image', { free_image_id: choix[n - 1].id, use: (post.imageIdee || post.titre).slice(0, 200) }, DELAI_LECTURE);
       if (!ajout.image_id) return { sujet: requete };
       return { photo: { image_id: ajout.image_id, use: 'la photo principale du post' }, sujet: requete };
@@ -524,7 +525,7 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
     let lien = null;
     let capture = fini.images && fini.images[0];
     for (let tour = 0; tour < CORRECTIONS_MAX; tour++) {
-      tache.etape = 'L’agent IA vérifie le visuel';
+      tache.etape = t('L’agent IA vérifie le visuel');
       let modele = null;
       try {
         const projet = await m.outil('get_project', { project_id: fini.projectId }, DELAI_LECTURE);
@@ -550,7 +551,7 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
         messages: [{ role: 'user', content: [...images, { type: 'text', text: 'Ce visuel a-t-il des défauts de mise en forme à corriger ?' }] }],
       }).catch(() => 'OK');
       if (/^\s*OK\b/i.test(avis) || !avis.trim()) return lien;
-      tache.etape = `Correction de la mise en forme (${tour + 1}/${CORRECTIONS_MAX})`;
+      tache.etape = t('Correction de la mise en forme ({n}/{max})', { n: tour + 1, max: CORRECTIONS_MAX });
       const r = await m.outil('edit_design', {
         project_id: fini.projectId,
         screen_id: fini.screenId,
@@ -570,33 +571,33 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
     while (r.status !== 'done') {
       if (r.status === 'awaiting_code' && lire().redacteur === 'calendy') {
         ecrire = ecrire || ecrivain(r, modele);
-        tache.etape = 'L’agent IA écrit le visuel';
+        tache.etape = t('L’agent IA écrit le visuel');
         const code = await ecrire(r);
-        tache.etape = 'Mocky vérifie le code';
+        tache.etape = t('Mocky vérifie le code');
         r = await m.outil('submit_screen', { job_id: r.jobId, code });
         continue;
       }
-      if (r.status === 'failed') throw new HttpError(ERREUR_SERVICE, `Mocky n’a pas pu faire le visuel : ${String(r.error || r.texte || '').slice(0, 300)}`);
-      if (r.status === 'needs_clarification') throw new HttpError(ERREUR_SERVICE, 'Mocky demande plus de précisions : complète la description, l’angle ou l’idée d’image du post, puis réessaie.');
-      if (r.status === 'awaiting_code') throw new HttpError(ERREUR_SERVICE, 'Ce compte Mocky fait écrire le code par l’assistant : dans Mocky, Réglages → Assistants connectés, choisis « Le modèle de Mocky ».');
-      if (!r.jobId) throw new HttpError(ERREUR_SERVICE, `Réponse inattendue de Mocky : ${String(r.texte || '').slice(0, 200)}`);
-      if (Date.now() > limite) throw new HttpError(ERREUR_SERVICE, 'Mocky met trop de temps : le visuel sera peut-être dans Mocky plus tard ; utilise alors « Mettre à jour l’image du post ».');
-      tache.etape = r.progress ? `Mocky travaille (${String(r.progress).slice(0, 40)})` : 'Mocky travaille';
+      if (r.status === 'failed') throw new HttpError(ERREUR_SERVICE, t('Mocky n’a pas pu faire le visuel : {detail}', { detail: String(r.error || r.texte || '').slice(0, 300) }));
+      if (r.status === 'needs_clarification') throw new HttpError(ERREUR_SERVICE, t('Mocky demande plus de précisions : complète la description, l’angle ou l’idée d’image du post, puis réessaie.'));
+      if (r.status === 'awaiting_code') throw new HttpError(ERREUR_SERVICE, t('Ce compte Mocky fait écrire le code par l’assistant : dans Mocky, Réglages → Assistants connectés, choisis « Le modèle de Mocky ».'));
+      if (!r.jobId) throw new HttpError(ERREUR_SERVICE, t('Réponse inattendue de Mocky : {detail}', { detail: String(r.texte || '').slice(0, 200) }));
+      if (Date.now() > limite) throw new HttpError(ERREUR_SERVICE, t('Mocky met trop de temps : le visuel sera peut-être dans Mocky plus tard ; utilise alors « Mettre à jour l’image du post ».'));
+      tache.etape = r.progress ? t('Mocky travaille ({avancement})', { avancement: String(r.progress).slice(0, 40) }) : t('Mocky travaille');
       r = await m.outil('get_design', { job_id: r.jobId });
     }
-    if (!r.projectId || !r.screenId) throw new HttpError(ERREUR_SERVICE, 'Mocky n’a pas dit quel écran il a fait.');
+    if (!r.projectId || !r.screenId) throw new HttpError(ERREUR_SERVICE, t('Mocky n’a pas dit quel écran il a fait.'));
     return r;
   }
 
   async function exporter(m, projectId, screenId, tache) {
-    tache.etape = 'Export du PNG';
+    tache.etape = t('Export du PNG');
     const png = await m.outil('export_screen', { project_id: projectId, screen_id: screenId, format: 'png' });
-    if (!png.download) throw new HttpError(ERREUR_SERVICE, 'Mocky n’a pas donné de lien vers le PNG.');
-    if (!/\.png$/i.test(png.filename || '')) throw new HttpError(ERREUR_SERVICE, 'Ce visuel a plusieurs pages : Calendy ne garde qu’une image par visuel Mocky pour l’instant.');
+    if (!png.download) throw new HttpError(ERREUR_SERVICE, t('Mocky n’a pas donné de lien vers le PNG.'));
+    if (!/\.png$/i.test(png.filename || '')) throw new HttpError(ERREUR_SERVICE, t('Ce visuel a plusieurs pages : Calendy ne garde qu’une image par visuel Mocky pour l’instant.'));
     const pngOctets = await telecharger(versBase(png.download, m.base), 'PNG');
-    tache.etape = 'Export du fichier Canva';
+    tache.etape = t('Export du fichier Canva');
     const pptx = await m.outil('export_screen', { project_id: projectId, screen_id: screenId, format: 'pptx-edit' });
-    if (!pptx.download) throw new HttpError(ERREUR_SERVICE, 'Mocky n’a pas donné de lien vers le fichier Canva.');
+    if (!pptx.download) throw new HttpError(ERREUR_SERVICE, t('Mocky n’a pas donné de lien vers le fichier Canva.'));
     const pptxOctets = await telecharger(versBase(pptx.download, m.base), 'Canva (.pptx)');
     return { png: pngOctets, pptx: pptxOctets, nomCanva: String(pptx.filename || 'visuel - Canva.pptx').slice(0, 160) };
   }
@@ -638,7 +639,7 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
         const projet = post.mocky && post.mocky.projet;
         if (projet) {
           // Le projet de ce post existe déjà (l'autre réseau, ou une version précédente) : on y ajoute l'écran.
-          tache.etape = 'Ajout de l’écran au projet du post';
+          tache.etape = t('Ajout de l’écran au projet du post');
           try {
             // follow_layout : même composition que le visuel déjà fait dans ce projet (ou que le modèle).
             r = await m.outil('add_screen', {
@@ -652,7 +653,7 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
           }
         }
         if (!r) {
-          tache.etape = modele ? 'Nouveau projet à partir du modèle' : 'Nouveau projet';
+          tache.etape = modele ? t('Nouveau projet à partir du modèle') : t('Nouveau projet');
           const exemples = choix.mode === 'inspiration' ? choix.exemples : [];
           r = await m.outil('create_design', { ...commun, project_name: `${post.datePublication} · ${post.titre}`.slice(0, 120), ...(modele ? { template_id: modele } : {}), ...(exemples.length ? { inspiration_ids: exemples } : {}) });
         }
@@ -664,19 +665,19 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
         // Comme Claude Desktop qui « contrôle la capture » : l'agent compare le visuel au modèle et fait corriger.
         if (reglages.redacteur === 'calendy') lien = (await verifier(m, fini, tache, choix)) || lien;
       } else {
-        if (!existant || !post.mocky.projet) throw new HttpError(409, 'Ce visuel n’a pas encore été créé avec Mocky.');
+        if (!existant || !post.mocky.projet) throw new HttpError(409, t('Ce visuel n’a pas encore été créé avec Mocky.'));
         projectId = post.mocky.projet;
         screenId = existant.ecran;
         lien = existant.lien;
         if (action === 'modifier') {
-          tache.etape = 'Modification dans Mocky';
+          tache.etape = t('Modification dans Mocky');
           const r = await m.outil('edit_design', { project_id: projectId, screen_id: screenId, instruction: demande.instruction });
           const fini = await attendre(m, r, tache);
           lien = fini.link || lien;
         }
       }
       const fichiers = await exporter(m, projectId, screenId, tache);
-      tache.etape = 'Enregistrement dans Calendy';
+      tache.etape = t('Enregistrement dans Calendy');
       // Les liens montrés à l'utilisateur sont ceux de Mocky (son adresse publique), jamais l'adresse interne des réglages.
       const lienProjet = (lien && lien.replace(/\?.*$/, '')) || (post.mocky && post.mocky.lien) || `${m.base}/p/${encodeURIComponent(projectId)}`;
       appliquer(postId, visuel, { ...fichiers, projet: projectId, ecran: screenId, lien, lienProjet, modele, mode: choix.mode, exemples: choix.mode === 'inspiration' ? choix.exemples : [], action });
@@ -687,25 +688,25 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
   function lancer(postId, body) {
     const b = body && typeof body === 'object' ? body : {};
     const visuel = b.visuel;
-    if (!VISUELS[visuel]) throw new HttpError(400, 'Champ « visuel » : meta (Instagram + Facebook) ou linkedin.');
+    if (!VISUELS[visuel]) throw new HttpError(400, t('Champ « visuel » : meta (Instagram + Facebook) ou linkedin.'));
     const action = b.action || 'creer';
-    if (!['creer', 'modifier', 'reprendre'].includes(action)) throw new HttpError(400, 'Champ « action » : creer, modifier ou reprendre.');
+    if (!['creer', 'modifier', 'reprendre'].includes(action)) throw new HttpError(400, t('Champ « action » : creer, modifier ou reprendre.'));
     const demande = {};
     if (action === 'modifier') {
       demande.instruction = String(b.instruction || '').trim();
-      if (!demande.instruction) throw new HttpError(400, 'Dis ce qu’il faut changer dans le visuel.');
-      if (demande.instruction.length > 4000) throw new HttpError(400, 'La demande de modification est limitée à 4 000 caractères.');
+      if (!demande.instruction) throw new HttpError(400, t('Dis ce qu’il faut changer dans le visuel.'));
+      if (demande.instruction.length > 4000) throw new HttpError(400, t('La demande de modification est limitée à 4 000 caractères.'));
     }
     if (action === 'creer' && 'modele' in b) demande.choix = choixDe(b.modele);
     if (action === 'creer' && b.choix) demande.choix = choixDe(b.choix);
-    if (!connexion()) throw new HttpError(400, 'Mocky n’est pas configuré : renseigne son adresse et une clé d’assistant dans Réglages, onglet Mocky.');
+    if (!connexion()) throw new HttpError(400, t('Mocky n’est pas configuré : renseigne son adresse et une clé d’assistant dans Réglages, onglet Mocky.'));
     const post = lirePost(postId);
     const reseaux = visuel === 'meta' ? ['Instagram', 'Facebook'] : ['LinkedIn'];
-    if (action === 'creer' && !post.plateformes.some((p) => reseaux.includes(p))) throw new HttpError(400, `Ce post n’est pas prévu sur ${VISUELS[visuel].libelle}.`);
+    if (action === 'creer' && !post.plateformes.some((p) => reseaux.includes(p))) throw new HttpError(400, t('Ce post n’est pas prévu sur {reseaux}.', { reseaux: t(VISUELS[visuel].libelle) }));
     const enCours = [...taches.values()].find((t) => t.etat === 'en_cours');
-    if (enCours) throw new HttpError(409, 'Mocky travaille déjà sur un visuel : attends qu’il ait fini (Mocky fait un design à la fois).');
+    if (enCours) throw new HttpError(409, t('Mocky travaille déjà sur un visuel : attends qu’il ait fini (Mocky fait un design à la fois).'));
     const refait = action === 'creer' && Boolean(post.mocky && post.mocky.visuels && post.mocky.visuels[visuel]);
-    const tache = { id: crypto.randomUUID(), postId: post.id, visuel, action, refait, etat: 'en_cours', etape: 'Connexion à Mocky', message: '', remarques: [], debut: Date.now() };
+    const tache = { id: crypto.randomUUID(), postId: post.id, visuel, action, refait, etat: 'en_cours', etape: t('Connexion à Mocky'), message: '', remarques: [], debut: Date.now() };
     taches.set(tache.id, tache);
     const anciennes = [...taches.values()].sort((a, b2) => b2.debut - a.debut).slice(TACHES_GARDEES);
     anciennes.forEach((t) => taches.delete(t.id));
@@ -713,8 +714,9 @@ Sinon, réponds par une consigne de modification pour un designer, courte et pr�
       () => {
         tache.etat = 'fini';
         tache.etape = '';
-        tache.message = action === 'modifier' ? 'Visuel modifié dans Mocky et mis à jour.' : action === 'reprendre' ? 'Image du post mise à jour depuis Mocky.' : tache.refait ? 'Visuel refait avec Mocky.' : 'Visuel créé avec Mocky.';
-        if (tache.remarques.length) tache.message += ` Remarques : ${tache.remarques.slice(0, 3).join(' ')}`;
+        // Ce .then garde la langue de la requête qui a lancé la tâche : le message est dans celle de la personne.
+        tache.message = action === 'modifier' ? t('Visuel modifié dans Mocky et mis à jour.') : action === 'reprendre' ? t('Image du post mise à jour depuis Mocky.') : tache.refait ? t('Visuel refait avec Mocky.') : t('Visuel créé avec Mocky.');
+        if (tache.remarques.length) tache.message += ` ${t('Remarques : {remarques}', { remarques: tache.remarques.slice(0, 3).join(' ') })}`;
         tache.fin = Date.now();
       },
       (err) => {

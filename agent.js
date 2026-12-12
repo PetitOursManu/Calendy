@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { t, tn, guillemets, langueCourante, dateLongue } = require('./i18n.js');
 
 /** Le SDK est chargé à la première utilisation : son chargement ralentirait sinon chaque démarrage du serveur. */
 function sdkAnthropic() {
@@ -50,6 +51,15 @@ const CONFIRMATION_DUREE = 30 * 60 * 1000;
  */
 const ERREUR_SERVICE = 424;
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+/** Les modèles Claude proposés, avec leur nom dans la langue de la requête. */
+const modelesClaude = () => MODELES_CLAUDE.map((m) => ({ ...m, nom: t(m.nom) }));
+const LIBELLES_STATUTS = { idee: 'Idée à valider', valide: 'Validé', planifie: 'Planifié', refuse: 'Refusé', publie: 'Publié' };
+/** Un statut cité dans la liste des actions : son code en français (« valide »), son libellé en anglais (“approved”). */
+const statutCite = (s) => guillemets(langueCourante() === 'en' && LIBELLES_STATUTS[s] ? t(LIBELLES_STATUTS[s]).toLowerCase() : s);
+/** Une date citée dans la liste des actions : AAAA-MM-JJ en français (comme toujours), « 3 October 2026 » en anglais. */
+const dateCitee = (iso) => (langueCourante() === 'en' && /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? dateLongue(iso) : iso);
+/** Ajoutée aux consignes de l'agent quand l'interface de la personne est en anglais. */
+const PROMPT_ANGLAIS = "The user's interface is in English: reply in English, and write new content (titles, captions, hashtags…) in English unless the existing content or the user's request is in another language.";
 
 const CHAMPS_POST = {
   titre: { type: 'string', description: 'Titre court du post.' },
@@ -154,51 +164,51 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
   function publics(r = lire()) {
     const { cles, ...reste } = r;
     const infos = Object.fromEntries(FOURNISSEURS.map((f) => [f, { definie: Boolean(cleDe(r, f)), source: cleEnv(f) ? 'env' : cles[f] ? 'reglages' : null, variable: VARIABLES_CLE[f] }]));
-    return { ...reste, cles: infos, modelesClaude: MODELES_CLAUDE };
+    return { ...reste, cles: infos, modelesClaude: modelesClaude() };
   }
 
   function modifier(body) {
-    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Corps JSON attendu.');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, t('Corps JSON attendu.'));
     const r = lire();
     if ('actif' in body) r.actif = Boolean(body.actif);
     if ('nom' in body) {
       const nom = String(body.nom ?? '').trim();
-      if (!nom || nom.length > 60) throw new HttpError(400, 'Le nom de l’agent doit compter de 1 à 60 caractères.');
+      if (!nom || nom.length > 60) throw new HttpError(400, t('Le nom de l’agent doit compter de 1 à 60 caractères.'));
       r.nom = nom;
     }
     if ('fournisseur' in body) {
-      if (!FOURNISSEURS.includes(body.fournisseur)) throw new HttpError(400, 'Fournisseur inconnu.');
+      if (!FOURNISSEURS.includes(body.fournisseur)) throw new HttpError(400, t('Fournisseur inconnu.'));
       r.fournisseur = body.fournisseur;
     }
     if ('effort' in body) {
-      if (!EFFORTS.includes(body.effort)) throw new HttpError(400, 'Niveau de réflexion inconnu.');
+      if (!EFFORTS.includes(body.effort)) throw new HttpError(400, t('Niveau de réflexion inconnu.'));
       r.effort = body.effort;
     }
     if ('instructions' in body) {
-      if (typeof body.instructions !== 'string' || body.instructions.length > 4000) throw new HttpError(400, 'Les instructions sont limitées à 4 000 caractères.');
+      if (typeof body.instructions !== 'string' || body.instructions.length > 4000) throw new HttpError(400, t('Les instructions sont limitées à 4 000 caractères.'));
       r.instructions = body.instructions.trim();
     }
     for (const f of FOURNISSEURS) {
       if (body.modeles && f in body.modeles) {
         const m = String(body.modeles[f] ?? '').trim();
-        if (m && !/^[\w.:/-]{1,120}$/.test(m)) throw new HttpError(400, 'Nom de modèle invalide.');
+        if (m && !/^[\w.:/-]{1,120}$/.test(m)) throw new HttpError(400, t('Nom de modèle invalide.'));
         r.modeles[f] = m;
       }
       if (body.cles && f in body.cles) {
         const cle = body.cles[f] === null ? '' : String(body.cles[f]).trim();
-        if (cle.length > 500 || /\s/.test(cle)) throw new HttpError(400, 'Clé API invalide.');
+        if (cle.length > 500 || /\s/.test(cle)) throw new HttpError(400, t('Clé API invalide.'));
         r.cles[f] = cle;
       }
     }
     if (body.secours && typeof body.secours === 'object') {
       if ('fournisseur' in body.secours) {
         const f = String(body.secours.fournisseur ?? '');
-        if (f && !FOURNISSEURS.includes(f)) throw new HttpError(400, 'Fournisseur de secours inconnu.');
+        if (f && !FOURNISSEURS.includes(f)) throw new HttpError(400, t('Fournisseur de secours inconnu.'));
         r.secours.fournisseur = f;
       }
       if ('modele' in body.secours) {
         const m = String(body.secours.modele ?? '').trim();
-        if (m && !/^[\w.:/-]{1,120}$/.test(m)) throw new HttpError(400, 'Nom du modèle de secours invalide.');
+        if (m && !/^[\w.:/-]{1,120}$/.test(m)) throw new HttpError(400, t('Nom du modèle de secours invalide.'));
         r.secours.modele = m;
       }
     }
@@ -209,11 +219,11 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
 
   function configuration() {
     const r = lire();
-    if (!r.actif) throw new HttpError(403, 'L’agent est désactivé dans les réglages.');
+    if (!r.actif) throw new HttpError(403, t('L’agent est désactivé dans les réglages.'));
     const cle = cleDe(r, r.fournisseur);
-    if (!cle) throw new HttpError(400, 'Aucune clé API : renseigne-la dans Réglages, onglet Agent IA.');
+    if (!cle) throw new HttpError(400, t('Aucune clé API : renseigne-la dans Réglages, onglet Agent IA.'));
     const modele = r.modeles[r.fournisseur];
-    if (!modele) throw new HttpError(400, 'Aucun modèle choisi : renseigne-le dans Réglages, onglet Agent IA.');
+    if (!modele) throw new HttpError(400, t('Aucun modèle choisi : renseigne-le dans Réglages, onglet Agent IA.'));
     return { ...r, cle, modele, secours: configurationSecours(r, modele) };
   }
 
@@ -234,40 +244,42 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
    */
   function messageLimite(fournisseur, brut, attente) {
     const detail = String(brut || '').replace(/\s*\(?\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b\)?/gi, '').replace(/\s+/g, ' ').trim();
-    let cause = `${fournisseur} limite le nombre de demandes de cette clé.`;
-    if (/acceleration/i.test(detail)) cause = 'Anthropic freine une hausse d’utilisation trop brusque de cette clé : elle se lèvera en espaçant un peu les demandes.';
-    else if (/input.tokens/i.test(detail)) cause = 'La limite de texte envoyé par minute de cette clé est atteinte : une grosse demande (tout un mois de posts, une recherche web…) suffit à la dépasser.';
-    else if (/output.tokens/i.test(detail)) cause = 'La limite de texte rédigé par minute de cette clé est atteinte.';
-    else if (/free-models-per-day/i.test(detail)) cause = 'Le quota du jour des modèles gratuits d’OpenRouter est épuisé : ajoute du crédit sur OpenRouter ou choisis un modèle payant.';
-    else if (/free-models-per-min/i.test(detail)) cause = 'Les modèles gratuits d’OpenRouter acceptent peu de demandes par minute.';
-    else if (/upstream|provider/i.test(detail)) cause = 'Ce modèle est saturé chez son hébergeur : réessaie plus tard ou choisis un autre modèle dans Réglages, onglet Agent IA.';
-    else if (/requests/i.test(detail)) cause = 'La limite de demandes par minute de cette clé est atteinte.';
+    let cause = t('{fournisseur} limite le nombre de demandes de cette clé.', { fournisseur });
+    if (/acceleration/i.test(detail)) cause = t('Anthropic freine une hausse d’utilisation trop brusque de cette clé : elle se lèvera en espaçant un peu les demandes.');
+    else if (/input.tokens/i.test(detail)) cause = t('La limite de texte envoyé par minute de cette clé est atteinte : une grosse demande (tout un mois de posts, une recherche web…) suffit à la dépasser.');
+    else if (/output.tokens/i.test(detail)) cause = t('La limite de texte rédigé par minute de cette clé est atteinte.');
+    else if (/free-models-per-day/i.test(detail)) cause = t('Le quota du jour des modèles gratuits d’OpenRouter est épuisé : ajoute du crédit sur OpenRouter ou choisis un modèle payant.');
+    else if (/free-models-per-min/i.test(detail)) cause = t('Les modèles gratuits d’OpenRouter acceptent peu de demandes par minute.');
+    else if (/upstream|provider/i.test(detail)) cause = t('Ce modèle est saturé chez son hébergeur : réessaie plus tard ou choisis un autre modèle dans Réglages, onglet Agent IA.');
+    else if (/requests/i.test(detail)) cause = t('La limite de demandes par minute de cette clé est atteinte.');
     const s = Number(attente);
-    const quand = Number.isFinite(s) && s > 0 ? `Réessaie dans ${s < 90 ? `${Math.ceil(s)} secondes` : `${Math.ceil(s / 60)} minutes`}.` : 'Réessaie dans une minute.';
-    return `Trop de demandes pour le moment. ${cause} ${quand}${detail ? ` (${fournisseur} : ${detail.slice(0, 300)})` : ''}`;
+    const quand = !(Number.isFinite(s) && s > 0) ? t('Réessaie dans une minute.')
+      : s < 90 ? tn(Math.ceil(s), 'Réessaie dans {n} secondes.', 'Réessaie dans {n} secondes.')
+        : t('Réessaie dans {n} minutes.', { n: Math.ceil(s / 60) });
+    return `${t('Trop de demandes pour le moment.')} ${cause} ${quand}${detail ? ` ${t('({fournisseur} : {detail})', { fournisseur, detail: detail.slice(0, 300) })}` : ''}`;
   }
 
   function erreurFournisseur(err) {
     if (err instanceof HttpError) return err;
     const Anthropic = sdkAnthropic();
     // Toujours ERREUR_SERVICE : un 401 ferait redemander le jeton d'accès de Calendy.
-    if (err instanceof Anthropic.AuthenticationError) return new HttpError(ERREUR_SERVICE, 'Clé API refusée par Anthropic. Vérifie-la dans Réglages, onglet Agent IA.');
-    if (err instanceof Anthropic.PermissionDeniedError) return new HttpError(ERREUR_SERVICE, 'Cette clé API n’a pas accès à ce modèle.');
-    if (err instanceof Anthropic.NotFoundError) return new HttpError(ERREUR_SERVICE, 'Modèle introuvable chez Anthropic. Vérifie son nom dans les réglages.');
+    if (err instanceof Anthropic.AuthenticationError) return new HttpError(ERREUR_SERVICE, t('Clé API refusée par Anthropic. Vérifie-la dans Réglages, onglet Agent IA.'));
+    if (err instanceof Anthropic.PermissionDeniedError) return new HttpError(ERREUR_SERVICE, t('Cette clé API n’a pas accès à ce modèle.'));
+    if (err instanceof Anthropic.NotFoundError) return new HttpError(ERREUR_SERVICE, t('Modèle introuvable chez Anthropic. Vérifie son nom dans les réglages.'));
     if (err instanceof Anthropic.RateLimitError) {
       console.error('Agent IA : limite Anthropic (429)', err.requestID || '', err.apiMessage || err.message);
       return new HttpError(ERREUR_SERVICE, messageLimite('Anthropic', err.apiMessage, err.headers && err.headers.get('retry-after')));
     }
-    if (err instanceof Anthropic.APIConnectionError) return new HttpError(ERREUR_SERVICE, 'Impossible de joindre Anthropic. Réessaie dans un instant.');
+    if (err instanceof Anthropic.APIConnectionError) return new HttpError(ERREUR_SERVICE, t('Impossible de joindre Anthropic. Réessaie dans un instant.'));
     if (err instanceof Anthropic.BadRequestError && /web_(search|fetch)/i.test(String(err.message))) {
-      return new HttpError(ERREUR_SERVICE, 'La recherche sur internet est refusée pour cette clé ou ce modèle. Active la recherche web dans la console Anthropic, ou décoche « Chercher sur internet » dans Réglages, onglet Agent IA.');
+      return new HttpError(ERREUR_SERVICE, t('La recherche sur internet est refusée pour cette clé ou ce modèle. Active la recherche web dans la console Anthropic, ou décoche « Chercher sur internet » dans Réglages, onglet Agent IA.'));
     }
     if (err instanceof Anthropic.APIError) {
       console.error('Agent IA :', err.status, err.message);
-      return new HttpError(ERREUR_SERVICE, `Erreur du service d’IA (${err.status ?? 'inconnue'}). Réessaie dans un instant.`);
+      return new HttpError(ERREUR_SERVICE, t('Erreur du service d’IA ({code}). Réessaie dans un instant.', { code: err.status ?? t('inconnue') }));
     }
     console.error('Agent IA :', err && err.message);
-    return new HttpError(ERREUR_SERVICE, 'Le service d’IA n’a pas répondu correctement. Réessaie dans un instant.');
+    return new HttpError(ERREUR_SERVICE, t('Le service d’IA n’a pas répondu correctement. Réessaie dans un instant.'));
   }
 
   /** Outils web exécutés par Anthropic : rien ne sort du serveur de Calendy, et web_fetch ne lit que des adresses déjà apparues dans la discussion. */
@@ -425,11 +437,11 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
         signal: AbortSignal.timeout(180000),
       });
     } catch {
-      throw new HttpError(ERREUR_SERVICE, 'Impossible de joindre OpenRouter. Réessaie dans un instant.');
+      throw new HttpError(ERREUR_SERVICE, t('Impossible de joindre OpenRouter. Réessaie dans un instant.'));
     }
     const data = await res.json().catch(() => null);
-    if (res.status === 401) throw new HttpError(ERREUR_SERVICE, 'Clé API refusée par OpenRouter. Vérifie-la dans Réglages, onglet Agent IA.');
-    if (res.status === 402) throw new HttpError(ERREUR_SERVICE, 'Crédit OpenRouter insuffisant.');
+    if (res.status === 401) throw new HttpError(ERREUR_SERVICE, t('Clé API refusée par OpenRouter. Vérifie-la dans Réglages, onglet Agent IA.'));
+    if (res.status === 402) throw new HttpError(ERREUR_SERVICE, t('Crédit OpenRouter insuffisant.'));
     if (res.status === 429) {
       const e = data && data.error;
       // OpenRouter range la cause réelle (quota gratuit, modèle saturé chez l'hébergeur…) dans metadata.raw.
@@ -442,9 +454,12 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
       const e = data && data.error;
       const meta = e && e.metadata ? e.metadata : {};
       const morceaux = [e && typeof e.message === 'string' ? e.message : '', typeof meta.raw === 'string' ? meta.raw : ''].filter(Boolean);
-      const hebergeur = typeof meta.provider_name === 'string' ? ` (hébergeur : ${meta.provider_name})` : '';
-      console.error('Agent IA : erreur OpenRouter', res.status, morceaux.join(' – '), hebergeur);
-      throw new HttpError(ERREUR_SERVICE, `OpenRouter a renvoyé une erreur${hebergeur}${morceaux.length ? ` : ${morceaux.join(' – ').slice(0, 500)}` : ` (${res.status})`}`);
+      const nomHebergeur = typeof meta.provider_name === 'string' ? meta.provider_name : '';
+      console.error('Agent IA : erreur OpenRouter', res.status, morceaux.join(' – '), nomHebergeur ? ` (hébergeur : ${nomHebergeur})` : '');
+      const hebergeur = nomHebergeur ? t(' (hébergeur : {nom})', { nom: nomHebergeur }) : '';
+      throw new HttpError(ERREUR_SERVICE, morceaux.length
+        ? t('OpenRouter a renvoyé une erreur{hebergeur} : {detail}', { hebergeur, detail: morceaux.join(' – ').slice(0, 500) })
+        : t('OpenRouter a renvoyé une erreur{hebergeur} ({code})', { hebergeur, code: res.status }));
     }
     return data;
   }
@@ -468,7 +483,7 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
       ],
     });
     const m = data.choices && data.choices[0] && data.choices[0].message;
-    if (!m) throw new HttpError(ERREUR_SERVICE, 'Réponse vide d’OpenRouter pour la recherche.');
+    if (!m) throw new HttpError(ERREUR_SERVICE, t('Réponse vide d’OpenRouter pour la recherche.'));
     const sources = sourcesOpenRouter(m);
     const liste = sources.map((s) => `- ${s.titre ? `${s.titre} : ` : ''}${s.url}`).join('\n');
     return { texte: `${String(m.content || '').trim() || 'Aucun résultat.'}${liste ? `\n\nSources :\n${liste}` : ''}`, sources };
@@ -480,7 +495,7 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
       async tour(fil) {
         const data = await requeteOpenRouter('/chat/completions', cfg.cle, { model: cfg.modele, max_tokens: 8000, messages: versOpenRouter(fil, systeme), tools });
         const choix = data.choices && data.choices[0];
-        if (!choix || !choix.message) throw new HttpError(ERREUR_SERVICE, 'Réponse vide d’OpenRouter.');
+        if (!choix || !choix.message) throw new HttpError(ERREUR_SERVICE, t('Réponse vide d’OpenRouter.'));
         const m = choix.message;
         const appels = (m.tool_calls || []).map((c) => {
           let args = null;
@@ -577,12 +592,12 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
     async archiver_posts(a, tour, meta) {
       const r = await appelerRoute('POST', '/api/posts/archiver', { body: garder(a, ['ids', 'theme']), meta });
       const themes = [...new Set(r.posts.map((p) => p.archive.theme))];
-      tour.actions.push(`${r.archives} post${r.archives > 1 ? 's' : ''} archivé${r.archives > 1 ? 's' : ''} (thème : ${themes.join(', ')})`);
+      tour.actions.push(tn(r.archives, '{n} post archivé (thème : {themes})', '{n} posts archivés (thème : {themes})', { themes: themes.join(', ') }));
       return JSON.stringify(r.posts.map(resumePost));
     },
     async ressortir_posts(a, tour, meta) {
       const r = await appelerRoute('POST', '/api/posts/desarchiver', { body: garder(a, ['ids', 'datePublication', 'heure']), meta });
-      tour.actions.push(`${r.desarchives} post${r.desarchives > 1 ? 's' : ''} ressorti${r.desarchives > 1 ? 's' : ''} des archives`);
+      tour.actions.push(tn(r.desarchives, '{n} post ressorti des archives', '{n} posts ressortis des archives'));
       return JSON.stringify(r.posts.map(resumePost));
     },
     async lire_post(a) {
@@ -594,48 +609,50 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
     },
     async creer_post(a, tour, meta) {
       const p = await appelerRoute('POST', '/api/posts', { body: { statut: 'idee', ...garder(a, [...Object.keys(CHAMPS_POST), 'statut']) }, meta });
-      tour.actions.push(`Post « ${p.titre} » créé pour le ${p.datePublication}`);
+      tour.actions.push(t('Post {titre} créé pour le {date}', { titre: guillemets(p.titre), date: dateCitee(p.datePublication) }));
       return JSON.stringify(resumePost(p));
     },
     async modifier_post(a, tour, meta) {
       const body = garder(a, [...Object.keys(CHAMPS_POST), 'statut']);
       const p = await appelerRoute('PUT', `/api/posts/${idSur(a.id)}`, { body, meta });
-      tour.actions.push(`Post « ${p.titre} » modifié${'datePublication' in body ? ` (date : ${p.datePublication})` : ''}`);
+      tour.actions.push('datePublication' in body
+        ? t('Post {titre} modifié (date : {date})', { titre: guillemets(p.titre), date: dateCitee(p.datePublication) })
+        : t('Post {titre} modifié', { titre: guillemets(p.titre) }));
       return JSON.stringify(resumePost(p));
     },
     async changer_statut(a, tour, meta) {
       const r = await appelerRoute('POST', '/api/posts/statut', { body: { ids: a.ids, statut: a.statut }, meta });
-      tour.actions.push(`${r.modifies} post${r.modifies > 1 ? 's' : ''} passé${r.modifies > 1 ? 's' : ''} au statut « ${a.statut} »`);
+      tour.actions.push(tn(r.modifies, '{n} post passé au statut {statut}', '{n} posts passés au statut {statut}', { statut: statutCite(a.statut) }));
       return JSON.stringify(r);
     },
     async creer_evenement(a, tour, meta) {
       const e = await appelerRoute('POST', '/api/evenements', { body: garder(a, Object.keys(CHAMPS_EVENEMENT)), meta });
-      tour.actions.push(`Événement « ${e.nom} » créé`);
+      tour.actions.push(t('Événement {nom} créé', { nom: guillemets(e.nom) }));
       return JSON.stringify(e);
     },
     async modifier_evenement(a, tour, meta) {
       const e = await appelerRoute('PUT', `/api/evenements/${idSur(a.id)}`, { body: garder(a, Object.keys(CHAMPS_EVENEMENT)), meta });
-      tour.actions.push(`Événement « ${e.nom} » modifié`);
+      tour.actions.push(t('Événement {nom} modifié', { nom: guillemets(e.nom) }));
       return JSON.stringify(e);
     },
     async cloner_post(a, tour, meta) {
       const r = await appelerRoute('POST', `/api/posts/${idSur(a.id)}/cloner`, { body: { dates: a.dates }, meta });
-      tour.actions.push(`${r.clones.length} copie${r.clones.length > 1 ? 's' : ''} de « ${r.clones[0].titre} » créée${r.clones.length > 1 ? 's' : ''}`);
+      tour.actions.push(tn(r.clones.length, '{n} copie de {titre} créée', '{n} copies de {titre} créées', { titre: guillemets(r.clones[0].titre) }));
       return JSON.stringify(r.clones.map(resumePost));
     },
     async fusionner_posts(a, tour) {
       if (!Array.isArray(a.ids) || a.ids.length !== 2) throw new HttpError(400, 'Indique exactement deux posts.');
       const [p1, p2] = await Promise.all(a.ids.map(lirePost));
-      return demanderConfirmation(tour, 'fusion', { ids: a.ids, garder: a.garder, choix: a.choix }, 'Fusionner ces deux posts ?', `« ${p1.titre} » et « ${p2.titre} ». Un seul post sera conservé.`);
+      return demanderConfirmation(tour, 'fusion', { ids: a.ids, garder: a.garder, choix: a.choix }, t('Fusionner ces deux posts ?'), t('{titre1} et {titre2}. Un seul post sera conservé.', { titre1: guillemets(p1.titre), titre2: guillemets(p2.titre) }));
     },
     async supprimer_post(a, tour) {
       const p = await lirePost(a.id);
-      return demanderConfirmation(tour, 'post', { id: p.id }, 'Supprimer ce post ?', `« ${p.titre} » (${p.datePublication})`);
+      return demanderConfirmation(tour, 'post', { id: p.id }, t('Supprimer ce post ?'), `${guillemets(p.titre)} (${dateCitee(p.datePublication)})`);
     },
     async supprimer_evenement(a, tour) {
       const e = await lireEvenement(a.id);
       const n = e.posts.length;
-      return demanderConfirmation(tour, 'evenement', { id: e.id }, 'Supprimer cet événement ?', `« ${e.nom} »${n ? `. ${n} post${n > 1 ? 's seront conservés' : ' sera conservé'} sans événement.` : ''}`);
+      return demanderConfirmation(tour, 'evenement', { id: e.id }, t('Supprimer cet événement ?'), `${guillemets(e.nom)}${n ? tn(n, '. {n} post sera conservé sans événement.', '. {n} posts seront conservés sans événement.') : ''}`);
     },
     async voir_images_post(a) {
       const p = await lirePost(a.id);
@@ -680,13 +697,13 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
   /* ------------------------------ dialogue ------------------------------ */
 
   function nettoyerMessages(brut) {
-    if (!Array.isArray(brut)) throw new HttpError(400, 'Champ « messages » attendu.');
+    if (!Array.isArray(brut)) throw new HttpError(400, t('Champ « messages » attendu.'));
     const propres = brut
       .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
       .map((m) => ({ role: m.role, content: m.content.slice(0, TEXTE_MESSAGE_MAX) }))
       .slice(-MESSAGES_MAX);
     while (propres.length && propres[0].role !== 'user') propres.shift();
-    if (!propres.length || propres[propres.length - 1].role !== 'user') throw new HttpError(400, 'Le dernier message doit venir de l’utilisateur.');
+    if (!propres.length || propres[propres.length - 1].role !== 'user') throw new HttpError(400, t('Le dernier message doit venir de l’utilisateur.'));
     return propres;
   }
 
@@ -733,6 +750,8 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
     if (compares.length >= 2) {
       parties.push(`L'utilisateur compare ces ${compares.length} posts côte à côte dans une fenêtre (valeurs enregistrées). Les différences y sont ${contexte.comparaison.surlignage ? 'actuellement surlignées' : 'actuellement non surlignées'}. S'il demande de surligner ou de mettre en évidence les différences, appelle surligner_differences, puis résume les principales différences en quelques puces. « Ce post » désigne plutôt le premier.\n<comparaison>${JSON.stringify(compares)}</comparaison>`);
     }
+    // Les consignes restent en français ; seule la langue des réponses et du nouveau contenu suit l'interface.
+    if (langueCourante() === 'en') parties.push(PROMPT_ANGLAIS);
     return parties.join('\n\n');
   }
 
@@ -764,7 +783,7 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
         } catch (err) {
           const e = erreurFournisseur(err);
           if (actif + 1 >= modeles.length) {
-            if (bascule) throw new HttpError(ERREUR_SERVICE, `${bascule.raison} Le modèle de secours (${modeles[actif].cfg.modele}) n’a pas répondu non plus : ${e.message}`);
+            if (bascule) throw new HttpError(ERREUR_SERVICE, t('{raison} Le modèle de secours ({modele}) n’a pas répondu non plus : {erreur}', { raison: bascule.raison, modele: modeles[actif].cfg.modele, erreur: e.message }));
             throw e;
           }
           console.warn(`Agent IA : ${modeles[actif].cfg.modele} indisponible, bascule sur le secours ${modeles[actif + 1].cfg.modele} :`, e.message);
@@ -783,8 +802,8 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
         tour.sources.push(...(r.sources || []));
         reprise = r.arret === 'pause';
         if (reprise) continue;
-        if (r.arret === 'refus') { texte = 'Le modèle a refusé de traiter cette demande. Essaie de la reformuler.'; termine = true; break; }
-        if (r.arret === 'tronque') { texte = `${texte ? `${texte}\n\n` : ''}(Réponse coupée car trop longue.)`; termine = true; break; }
+        if (r.arret === 'refus') { texte = t('Le modèle a refusé de traiter cette demande. Essaie de la reformuler.'); termine = true; break; }
+        if (r.arret === 'tronque') { texte = `${texte ? `${texte}\n\n` : ''}${t('(Réponse coupée car trop longue.)')}`; termine = true; break; }
         if (!r.appels.length) { termine = true; break; }
         const resultats = [];
         for (const appel of r.appels) {
@@ -804,12 +823,12 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
       // Une erreur en cours de route ne doit pas cacher ce qui a déjà été fait.
       const e = erreurFournisseur(err);
       if (!tour.actions.length && !tour.confirmations.length && !tour.taches.length) throw e;
-      texte = `${e.message} Les actions listées ci-dessous ont bien été faites.`;
+      texte = t('{erreur} Les actions listées ci-dessous ont bien été faites.', { erreur: e.message });
       termine = true;
     }
-    if (!termine) texte = `${texte ? `${texte}\n\n` : ''}(Je me suis arrêté là : la demande demandait trop d’étapes d’un coup.)`;
-    texte = texte || (tour.actions.length || tour.confirmations.length || tour.taches.length ? 'C’est fait.' : 'Je n’ai pas de réponse à donner.');
-    if (bascule) texte += `\n\n(Réponse du modèle de secours ${modeles[actif].cfg.modele} : ${bascule.principal} n’a pas répondu.)`;
+    if (!termine) texte = `${texte ? `${texte}\n\n` : ''}${t('(Je me suis arrêté là : la demande demandait trop d’étapes d’un coup.)')}`;
+    texte = texte || (tour.actions.length || tour.confirmations.length || tour.taches.length ? t('C’est fait.') : t('Je n’ai pas de réponse à donner.'));
+    if (bascule) texte += `\n\n${t('(Réponse du modèle de secours {modele} : {principal} n’a pas répondu.)', { modele: modeles[actif].cfg.modele, principal: bascule.principal })}`;
     return {
       reponse: texte,
       secours: bascule ? { modele: modeles[actif].cfg.modele, principal: bascule.principal, raison: bascule.raison } : null,
@@ -838,16 +857,16 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
 
   async function confirmer(body) {
     const c = body && typeof body.id === 'string' ? confirmations.get(body.id) : null;
-    if (!c || c.expire < Date.now()) throw new HttpError(410, 'Cette demande a expiré. Redemande l’action à l’agent.');
+    if (!c || c.expire < Date.now()) throw new HttpError(410, t('Cette demande a expiré. Redemande l’action à l’agent.'));
     confirmations.delete(body.id);
-    if (!body.accepter) return { ok: true, fait: false, message: 'Action abandonnée.' };
+    if (!body.accepter) return { ok: true, fait: false, message: t('Action abandonnée.') };
     const meta = { source: 'agent' };
     if (c.type === 'fusion') {
       const r = await appelerRoute('POST', '/api/posts/fusionner', { body: c.args, meta });
-      return { ok: true, fait: true, message: `Posts fusionnés : « ${r.post.titre} ».` };
+      return { ok: true, fait: true, message: t('Posts fusionnés : {titre}.', { titre: guillemets(r.post.titre) }) };
     }
     await appelerRoute('DELETE', c.type === 'post' ? `/api/posts/${c.args.id}` : `/api/evenements/${c.args.id}`, { meta });
-    return { ok: true, fait: true, message: c.type === 'post' ? 'Post supprimé.' : 'Événement supprimé.' };
+    return { ok: true, fait: true, message: c.type === 'post' ? t('Post supprimé.') : t('Événement supprimé.') };
   }
 
   /**
@@ -864,7 +883,7 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
       try {
         return await ecrireCodeAvec(cfg.secours, systeme, messages);
       } catch (err2) {
-        throw new HttpError(ERREUR_SERVICE, `${err.message} Le modèle de secours n’a pas répondu non plus : ${err2.message}`);
+        throw new HttpError(ERREUR_SERVICE, t('{erreur} Le modèle de secours n’a pas répondu non plus : {erreur2}', { erreur: err.message, erreur2: err2.message }));
       }
     }
   }
@@ -878,14 +897,14 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
         const Anthropic = sdkAnthropic();
         const client = new Anthropic({ apiKey: cfg.cle, baseURL: process.env.CALENDY_ANTHROPIC_URL || undefined, ...(cfg.secours ? { maxRetries: 1 } : {}) });
         const rep = await client.messages.create({ model: cfg.modele, max_tokens: 16000, system: systeme, messages: messages.map((m) => ({ role: m.role, content: pourAnthropic(m.content) })), output_config: { effort: cfg.effort } });
-        if (rep.stop_reason === 'refusal') throw new HttpError(ERREUR_SERVICE, 'Le modèle de l’agent a refusé d’écrire ce visuel.');
-        if (rep.stop_reason === 'max_tokens') throw new HttpError(ERREUR_SERVICE, 'Le code du visuel était trop long pour le modèle de l’agent.');
+        if (rep.stop_reason === 'refusal') throw new HttpError(ERREUR_SERVICE, t('Le modèle de l’agent a refusé d’écrire ce visuel.'));
+        if (rep.stop_reason === 'max_tokens') throw new HttpError(ERREUR_SERVICE, t('Le code du visuel était trop long pour le modèle de l’agent.'));
         return rep.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
       }
       const data = await requeteOpenRouter('/chat/completions', cfg.cle, { model: cfg.modele, max_tokens: 16000, messages: [{ role: 'system', content: systeme }, ...messages.map((m) => ({ role: m.role, content: pourOpenRouter(m.content) }))] });
       const choix = data.choices && data.choices[0];
-      if (!choix || !choix.message) throw new HttpError(ERREUR_SERVICE, 'Réponse vide d’OpenRouter.');
-      if (choix.finish_reason === 'length') throw new HttpError(ERREUR_SERVICE, 'Le code du visuel était trop long pour le modèle de l’agent.');
+      if (!choix || !choix.message) throw new HttpError(ERREUR_SERVICE, t('Réponse vide d’OpenRouter.'));
+      if (choix.finish_reason === 'length') throw new HttpError(ERREUR_SERVICE, t('Le code du visuel était trop long pour le modèle de l’agent.'));
       return String(choix.message.content || '');
     } catch (err) {
       throw erreurFournisseur(err);
@@ -905,19 +924,19 @@ function creerAgent({ dataDir, HttpError, appelerRoute, instantLocal, nomStructu
     await essayer(cfg);
     const r = lire();
     if (r.secours.fournisseur && r.secours.modele && !cfg.secours) {
-      return { ok: true, message: `Connexion réussie avec ${cfg.modele}. Secours inactif : aucune clé ${r.secours.fournisseur === 'anthropic' ? 'Anthropic' : 'OpenRouter'} enregistrée.` };
+      return { ok: true, message: t('Connexion réussie avec {modele}. Secours inactif : aucune clé {fournisseur} enregistrée.', { modele: cfg.modele, fournisseur: r.secours.fournisseur === 'anthropic' ? 'Anthropic' : 'OpenRouter' }) };
     }
-    if (!cfg.secours) return { ok: true, message: `Connexion réussie avec ${cfg.modele}.` };
+    if (!cfg.secours) return { ok: true, message: t('Connexion réussie avec {modele}.', { modele: cfg.modele }) };
     try {
       await essayer(cfg.secours);
     } catch (err) {
-      throw new HttpError(ERREUR_SERVICE, `Connexion réussie avec ${cfg.modele}, mais le modèle de secours ${cfg.secours.modele} ne répond pas : ${err.message}`);
+      throw new HttpError(ERREUR_SERVICE, t('Connexion réussie avec {modele}, mais le modèle de secours {secours} ne répond pas : {erreur}', { modele: cfg.modele, secours: cfg.secours.modele, erreur: err.message }));
     }
-    return { ok: true, message: `Connexion réussie avec ${cfg.modele}, et avec le secours ${cfg.secours.modele}.` };
+    return { ok: true, message: t('Connexion réussie avec {modele}, et avec le secours {secours}.', { modele: cfg.modele, secours: cfg.secours.modele }) };
   }
 
   async function listerModeles(fournisseur) {
-    if (fournisseur !== 'openrouter') return MODELES_CLAUDE;
+    if (fournisseur !== 'openrouter') return modelesClaude();
     const data = await requeteOpenRouter('/models');
     return (data.data || [])
       .filter((m) => Array.isArray(m.supported_parameters) && m.supported_parameters.includes('tools'))
